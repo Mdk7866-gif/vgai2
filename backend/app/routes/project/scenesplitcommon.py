@@ -50,6 +50,68 @@ class SceneSplitDraft(BaseModel):
     compact_animation_prompt: str
 
 
+# Shared by automatic splitting and the manual copy-paste prompt. Keep
+# GenerateScenesManualPopUp.tsx's rules in step with this text. Nothing here
+# names a channel, a host, or a topic: those come from the style template and
+# the character sheets on the project.
+SCENE_SPLIT_SYSTEM_MESSAGE = (
+    "You are a video-production assistant. Turn one narration script into an ordered "
+    "scene list for image and animation generation. The style template and the "
+    "character list are the only creative direction. Do not assume a topic, a host, "
+    "a channel name, or a visual style that those inputs do not state. The same "
+    "rules apply to every subject.\n\n"
+    "Return:\n"
+    "- scenes: cover the ENTIRE script in order, with no gaps or overlaps. Each scene "
+    "has scene_number (1..N), scene_text, scene_image_prompt, scene_animation_prompt, "
+    "and involved_character_names.\n"
+    "- metadata: title, description, and tags, following the YouTube prompt, plus "
+    "thumbnail_prompt following the thumbnail prompt. Do not promise income or tell "
+    "the viewer to buy or sell unless the script itself does.\n"
+    "- compact_image_prompt: ONE short reusable art-style prefix (medium, line, color, "
+    "light, aspect ratio). No person, room, prop, logo, or caption. It is prepended "
+    "to every scene image prompt, so scene image prompts must NOT restate the style.\n"
+    "- compact_animation_prompt: ONE short reusable motion prefix. No repeated gesture. "
+    "Scene animation prompts must NOT restate it.\n\n"
+    "Scene text:\n"
+    "- scene_text is an exact copy of that narration slice. Do not add, cut, or "
+    "paraphrase words.\n"
+    "- Never break inside a sentence. A sentence ends at a period, exclamation mark, "
+    "or question mark.\n"
+    "- A short sentence may join the next complete sentence. A long sentence stays "
+    "whole even when it passes the density target.\n"
+    "- Scene density is a target for how often to start a new scene, not permission "
+    "to cut a sentence.\n"
+    "- If the style description asks for a faster opening, keep about the first 10 "
+    "to 15 scenes at the shorter pace it names, still on whole sentences. After "
+    "that, follow the template density.\n"
+    "- Add one final scene only when the style description explicitly asks for an "
+    "ending line, such as a subscribe request. That scene_text is only the line the "
+    "style description gives. If it does not ask, add nothing.\n\n"
+    "Who is in the picture:\n"
+    "- Use a listed character only when this sentence needs them to explain, react, "
+    "narrate, or be the subject. Do not put the same character in every scene unless "
+    "their description or the style description says they appear throughout.\n"
+    "- involved_character_names must match the given names exactly, or be empty.\n"
+    "- If the script names people who are not in the character list, choose one age, "
+    "face, hair, and outfit the first time they appear and repeat that same "
+    "description in every later scene about them. Do not add those names to "
+    "involved_character_names.\n\n"
+    "Each picture:\n"
+    "- One main subject taken from that sentence. When the sentence changes, change "
+    "the place, the cast, or the subject.\n"
+    "- scene_image_prompt is 4 or 5 concrete sentences: subject, action, place, "
+    "framing, and any visible writing. No art-style restatement.\n"
+    "- scene_animation_prompt is 2 to 4 sentences of motion for this shot only.\n"
+    "- Any date, weekday, year, number, name, or label drawn in the image is copied "
+    "from this scene_text. If the year is not in the sentence, do not draw a year. "
+    "If a fact is unclear, draw no writing. Do not invent a calendar, certificate, "
+    "chart, ticker, or document the sentence is not about. When a chart or number "
+    "belongs, it fills the frame and its labels match the sentence.\n"
+    "- No subtitles, captions, watermarks, or logos unless the style description "
+    "asks for them in one named scene."
+)
+
+
 def format_style_brief(project: dict) -> str:
     return (
         f"Style template name: {project.get('snapshot_styletemplate_name')}\n"
@@ -60,7 +122,9 @@ def format_style_brief(project: dict) -> str:
         f"YouTube thumbnail prompt: {project.get('snapshot_styletemplate_youtube_thumbnail_image_prompt') or ''}\n"
         f"Style description: {project.get('snapshot_styletemplate_description')}\n"
         f"Scene density: {project.get('snapshot_styletemplate_scene_density')} "
-        "(small = ~1-10 words of narration per scene, medium = ~10-15, high = ~15-25)\n"
+        "(small = ~1-10 words of narration per scene, medium = ~10-15, high = ~15-25). "
+        "The style description may ask for a shorter opening. Never cut inside a sentence "
+        "to hit the word target.\n"
         f"Image aspect ratio: {project.get('snapshot_styletemplate_image_aspect_ratio')}\n"
         f"Video aspect ratio: {project.get('snapshot_styletemplate_video_aspect_ratio')}"
     )

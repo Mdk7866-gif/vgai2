@@ -162,7 +162,7 @@ function buildManualPrompt(project: Project, characters: ProjectCharacter[]): st
     `YouTube title/description/tags prompt: ${project.snapshot_styletemplate_youtube_title_description_tags_prompt ?? ""}`,
     `YouTube thumbnail prompt: ${project.snapshot_styletemplate_youtube_thumbnail_image_prompt ?? ""}`,
     `Style description: ${project.snapshot_styletemplate_description ?? ""}`,
-    `Scene density: ${project.snapshot_styletemplate_scene_density ?? ""} (small = ~1-10 words of narration per scene, medium = ~10-15, high = ~15-25)`,
+    `Scene density: ${project.snapshot_styletemplate_scene_density ?? ""} (small = ~1-10 words of narration per scene, medium = ~10-15, high = ~15-25). The style description may ask for a shorter opening. Never cut inside a sentence to hit the word target.`,
     `Image aspect ratio: ${project.snapshot_styletemplate_image_aspect_ratio ?? ""}`,
     `Video aspect ratio: ${project.snapshot_styletemplate_video_aspect_ratio ?? ""}`,
   ].join("\n");
@@ -172,7 +172,7 @@ function buildManualPrompt(project: Project, characters: ProjectCharacter[]): st
       ? characters.map((c) => `- ${c.snapshot_name}: ${c.snapshot_description}`).join("\n")
       : "None available.";
 
-  return `You are a video-production assistant for an AI faceless-content creator. Given a full narration script, the visual style template chosen for this video, and the list of characters available to appear in it, break the script down into a sequence of scenes ready for image/animation generation.
+  return `You are a video-production assistant. Turn one narration script into an ordered scene list for image and animation generation. The style template and the character list are the only creative direction. Do not assume a topic, a host, a channel name, or a visual style that those inputs do not state. The same rules apply to every subject.
 
 Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JSON) shaped EXACTLY like this:
 
@@ -197,9 +197,21 @@ Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JS
 }
 
 Rules:
-- scenes must cover the ENTIRE script below with no gaps or overlaps, scene_number sequential starting at 1.
-- Target roughly the given scene-density word count per scene when deciding how often to break into a new scene.
-- Follow the given YouTube prompts for metadata tone/format.
+- Cover the ENTIRE script in order, with no gaps or overlaps. scene_number starts at 1.
+- scene_text is an exact copy of that narration slice. Do not add, cut, or paraphrase words.
+- Never break inside a sentence. A sentence ends at a period, exclamation mark, or question mark. A short sentence may join the next complete sentence. A long sentence stays whole even when it passes the density target.
+- Scene density is a target for how often to start a new scene, not permission to cut a sentence. If the style description asks for a faster opening, keep about the first 10 to 15 scenes at the shorter pace it names, still on whole sentences. After that, follow the template density.
+- Add one final scene only when the style description explicitly asks for an ending line, such as a subscribe request. That scene_text is only the line the style description gives. If it does not ask, add nothing.
+- Use a listed character only when this sentence needs them to explain, react, narrate, or be the subject. Do not put the same character in every scene unless their description or the style description says they appear throughout. involved_character_names must match the given names exactly, or be an empty array.
+- If the script names people who are not in the character list, choose one age, face, hair, and outfit the first time they appear and repeat that same description in every later scene about them. Do not add those names to involved_character_names.
+- One main subject taken from that sentence. When the sentence changes, change the place, the cast, or the subject.
+- scene_image_prompt is 4 or 5 concrete sentences: subject, action, place, framing, and any visible writing. Do not restate the art style.
+- scene_animation_prompt is 2 to 4 sentences of motion for this shot only. Do not restate the art style.
+- Any date, weekday, year, number, name, or label drawn in the image is copied from this scene_text. If the year is not in the sentence, do not draw a year. If a fact is unclear, draw no writing. Do not invent a calendar, certificate, chart, ticker, or document the sentence is not about. When a chart or number belongs, it fills the frame and its labels match the sentence.
+- No subtitles, captions, watermarks, or logos unless the style description asks for them in one named scene.
+- compact_image_prompt is only the reusable art style: medium, line, color, light, aspect ratio. No person, room, prop, logo, or caption.
+- compact_animation_prompt is only the reusable motion style. No repeated gesture.
+- Follow the given YouTube prompts for metadata. Do not promise income or tell the viewer to buy or sell unless the script itself does.
 - Return exactly ONE top-level JSON object, once only. Do not repeat or append a second response.
 - Before sending, ensure the response is valid JSON. Escape every double quote inside a text value as \`\\"\`.
 

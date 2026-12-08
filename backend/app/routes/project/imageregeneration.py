@@ -41,8 +41,11 @@ SYNC_ANIMATION_SYSTEM_MESSAGE = (
     "You MUST preserve the established motion/camera style exactly as given in the "
     "style brief below -- e.g. if it says no camera movement, no character "
     "animation, or 'documentary stillness', keep that rule; do not invent motion "
-    "the style forbids. Return only the new animation_prompt, self-contained (it "
-    "will be used directly as a final generation prompt, not edited further)."
+    "the style forbids. Any date, year, number, or label must already be in the "
+    "image prompt. Do not add a year or a figure it does not state. Keep each "
+    "named person's face, hair, and clothes consistent with that prompt. Return "
+    "only the new animation_prompt, self-contained (it will be used directly as "
+    "a final generation prompt, not edited further)."
 )
 
 REGENERATE_SYSTEM_MESSAGE = (
@@ -56,9 +59,13 @@ REGENERATE_SYSTEM_MESSAGE = (
     "brief below -- art style, rendering technique, color treatment, camera/motion "
     "constraints (e.g. if told 'no camera movement' or 'documentary stillness', "
     "keep that), and aspect ratio. Never switch styles (e.g. never turn a "
-    "photoreal or documentary style into 3D/cartoon/anime or vice versa). Return "
-    "image_prompt and animation_prompt only, each self-contained (they will be "
-    "used directly as final generation prompts, not edited further)."
+    "photoreal or documentary style into 3D/cartoon/anime or vice versa). Any "
+    "date, year, number, or label must already belong to this scene. Do not add "
+    "a year or a figure the scene does not state. Keep each named person's face, "
+    "hair, and clothes consistent. The image prompt is 4 or 5 concrete sentences "
+    "and the animation prompt is 2 to 4 sentences. Return image_prompt and "
+    "animation_prompt only, each self-contained (they will be used directly as "
+    "final generation prompts, not edited further)."
 )
 
 

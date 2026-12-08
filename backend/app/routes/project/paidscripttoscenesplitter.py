@@ -14,6 +14,7 @@ from app.openai_client import (
 )
 from app.routes.project.projectcrud import _get_owned_project
 from app.routes.project.scenesplitcommon import (
+    SCENE_SPLIT_SYSTEM_MESSAGE,
     SceneSplitDraft,
     automatic_scene_split_cost,
     format_characters,
@@ -24,33 +25,6 @@ from app.schemas.scene import GenerateScenesAutomaticRequest, GenerateScenesResp
 from app.supabase import supabase
 
 router = APIRouter(prefix="/projects/scenes", tags=["scenes"])
-
-SCENE_SPLIT_SYSTEM_MESSAGE = (
-    "You are a video-production assistant for an AI faceless-content creator. Given a "
-    "full narration script, the visual style template chosen for this video, and the "
-    "list of characters available to appear in it, break the script down into a "
-    "sequence of scenes ready for image/animation generation:\n\n"
-    "- scenes: an ordered array covering the ENTIRE script with no gaps or overlaps. "
-    "Each scene has: scene_number (sequential starting at 1), scene_text (the exact "
-    "slice of narration this scene covers), scene_image_prompt (a prompt for "
-    "generating this scene's specific visual — subject, action, setting, framing — "
-    "WITHOUT restating the overall art style, since that's supplied separately), "
-    "scene_animation_prompt (a prompt for animating this scene's image — camera "
-    "movement, motion — also WITHOUT restating the art style), and "
-    "involved_character_names (names of any of the given characters who appear in "
-    "this scene, exactly matching the names given to you; empty list if none appear).\n"
-    "- Target roughly the given scene-density word count per scene when deciding how "
-    "often to break into a new scene.\n"
-    "- metadata: title, description, and tags for the finished YouTube video (follow "
-    "the given YouTube prompt for tone/format) and thumbnail_prompt (an image prompt "
-    "for a thumbnail, following the given thumbnail prompt style).\n"
-    "- compact_image_prompt: ONE short reusable style-prefix fragment (art style, "
-    "rendering technique, color treatment, linework, aspect ratio) that will be "
-    "prepended to every scene's scene_image_prompt — this is why individual scene "
-    "prompts should NOT restate the style.\n"
-    "- compact_animation_prompt: the same idea for scene_animation_prompt (motion/"
-    "camera style, aspect ratio)."
-)
 
 
 async def _build_scene_split_draft(project: dict, characters: list[dict], script: str) -> SceneSplitDraft:
