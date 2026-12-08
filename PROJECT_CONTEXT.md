@@ -12,7 +12,7 @@ Sidebar organization: `projects.is_hidden` is a persisted, non-destructive prefe
 
 The project workspace has a Copy script control beside the current word count. It copies the live editor content, including unsaved edits, rather than only the last autosaved script.
 
-Update 8.12.2026v2: automatic and manual scene splitting follow the project's style template and character sheets, keep each scene on whole sentences, allow a shorter opening only when the style description asks for it, and restrict drawn dates and numbers to words in that scene. The home page shows this update label. No channel or topic is hard-coded in the splitter.
+Update 8.12.2026v2: automatic and manual scene splitting follow the project's style template and character sheets, keep each scene on whole sentences, and use a style description's own opening range and later range when it names both. Drawn dates and numbers stay limited to words in that scene. A requested organization logo appears only in a scene whose narration names that organization. The home page shows this update label. No channel, topic, or company is hard-coded in the splitter.
 
 The signed-out home page is also a concise public product landing page: its hero states the script-to-visual-assets outcome, an interactive three-step guide explains the workflow, and a factual capability section highlights scene planning, reusable visual assets, and editable project control. It intentionally uses no invented statistics, testimonials, or fake demo data. The signed-in experience remains a creator dashboard.
 

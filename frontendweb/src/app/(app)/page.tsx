@@ -119,7 +119,7 @@ export default function Home() {
       <section aria-label="Product update" className="rounded-2xl border border-brand-100 bg-brand-50/70 px-5 py-4 dark:border-brand-400/20 dark:bg-brand-400/10">
         <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 8.12.2026v2</p>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-          Scene splitting follows the style template and character sheet on each project. Sentences stay whole, the opening can move faster when the style asks for that, and a picture shows only the dates and numbers that sentence says.
+          Scene splitting follows the style template and character sheet on each project. Sentences stay whole. A style can set a shorter opening and a longer pace later, and it can ask for a named organization's logo only in the scene that names it. A picture shows only the dates and numbers that sentence says.
         </p>
       </section>
 
