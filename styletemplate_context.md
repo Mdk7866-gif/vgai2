@@ -15,8 +15,8 @@ The style prompt must describe **how the scene should look**, not one fixed scen
 | Form label | Suggested data key | What to provide |
 |---|---|---|
 | Name | `name` | A short, recognizable template name. |
-| Image Prompt | `image_prompt` | The reusable visual instructions used to generate each scene image. Maximum 300 words. |
-| Animation Prompt | `animation_prompt` | Motion instructions for animating the generated scene image. Maximum 200 words. |
+| Image Prompt | `image_prompt` | The reusable visual instructions used to generate each scene image. Maximum 500 words. |
+| Animation Prompt | `animation_prompt` | Motion instructions for animating the generated scene image. Maximum 300 words. |
 | Aspect Ratio | `image_aspect_ratio`, `video_aspect_ratio` | Choose `16:9` for long-form YouTube videos or `9:16` for Reels/Shorts. The picker normally sets both values. |
 | Mark as default style template | `is_default` | Optional toggle. Use it only when this should be the user's normal default. |
 
