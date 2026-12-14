@@ -1,5 +1,7 @@
 # vgAI — Project Summary & Architecture Guide
 
+> **Development environment (agent context):** This repo was previously on the Windows Desktop and is now developed in Ubuntu under WSL 2 from `~/projects/other_websites/vgai2`. Run local development commands from WSL.
+
 > Starter catalog ordering: the local vgai2admin catalog pages now save drag-and-drop card positions (with numbered positions and earlier/later arrow controls) through POST /admin/default_characters/reorder and /admin/default_style_templates/reorder. New entries append; content edits preserve position. Public catalog endpoints already sort by sort_order then created_at, so their next fetch shows published entries in the admin-defined relative order. No customer-code change or migration is needed. The admin style editor also accepts multiple local demo images in one drop or file selection, up to the remaining three-image gallery slots; its first image remains the only one copied on import.
 
 > Admin starter-catalog limits: vgai2admin now matches the customer library with 500-word character descriptions/generated sheet prompts, 500-word style image prompts, and 300-word animation prompts. Style descriptions and each YouTube prompt remain at 150 words. Admin forms, catalog-write validation, demo-image input, character-generation input, and AI drafting/truncation use these limits; no schema migration is required.
