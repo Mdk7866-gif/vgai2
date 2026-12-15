@@ -198,10 +198,11 @@ Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JS
 
 Rules:
 - Cover the ENTIRE script in order, with no gaps or overlaps. scene_number starts at 1.
-- scene_text is an exact copy of that narration slice. Do not add, cut, or paraphrase words.
+- Each scene_text must be one contiguous, verbatim copy from Full script, starting where the previous scene ended (apart from whitespace between scenes). Preserve exact spelling, capitalization, numbers, quotes, punctuation, and internal spaces and line breaks. Do not paraphrase, correct, omit, repeat, or rearrange anything. Include short standalone lines too.
+- Before returning, compare all scene_text values against Full script in order, from the first line through the last. Fix every mismatch; vgAI2 rejects a non-verbatim split.
 - Never break inside a sentence. A sentence ends at a period, exclamation mark, or question mark. A short sentence may join the next complete sentence. A long sentence stays whole even when it passes the density target.
 - Scene density is a target for how often to start a new scene, not permission to cut a sentence. The density band is the default pace. If the style description names its own opening length and a later length, use those soft targets instead. Keep about the first 10 to 15 scenes near the shorter range it names, then move toward the longer range it names. A long sentence still stays whole.
-- Add one final scene only when the style description explicitly asks for an ending line, such as a subscribe request. That scene_text is only the line the style description gives. If it does not ask, add nothing.
+- Never add narration from the style description. An outro or call to action appears in scene_text only if it is already in Full script.
 - Use a listed character only when this sentence needs them to explain, react, narrate, or be the subject. Do not put the same character in every scene unless their description or the style description says they appear throughout. involved_character_names must match the given names exactly, or be an empty array.
 - If the script names people who are not in the character list, choose one age, face, hair, and outfit the first time they appear and repeat that same description in every later scene about them. Do not add those names to involved_character_names.
 - One main subject taken from that sentence. When the sentence changes, change the place, the cast, or the subject.
@@ -472,7 +473,7 @@ export const GenerateScenesManualPopUp = ({
           </div>
         </div>
 
-        {error && <p className="px-6 pb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+        {error && <p role="alert" className="px-6 pb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
         {notice && <p className="px-6 pb-2 text-sm text-emerald-700 dark:text-emerald-400">{notice}</p>}
 
         <div className="px-6 py-4 flex items-center justify-end gap-2.5 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-100 dark:border-slate-700/50">

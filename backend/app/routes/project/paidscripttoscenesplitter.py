@@ -1,6 +1,9 @@
+from typing import cast
+
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
@@ -15,6 +18,7 @@ from app.openai_client import (
 from app.routes.project.projectcrud import _get_owned_project
 from app.routes.project.scenesplitcommon import (
     SCENE_SPLIT_SYSTEM_MESSAGE,
+    SceneNarrationMismatch,
     SceneSplitDraft,
     automatic_scene_split_cost,
     format_characters,
@@ -28,16 +32,17 @@ router = APIRouter(prefix="/projects/scenes", tags=["scenes"])
 
 
 async def _build_scene_split_draft(project: dict, characters: list[dict], script: str) -> SceneSplitDraft:
+    api_key = SecretStr(settings.CHATGPT_PAID_API_KEY) if settings.CHATGPT_PAID_API_KEY else None
     if project["llm_model_id"] == "pro":
         llm = ChatOpenAI(
             model=OPENAI_PRO_SCENE_SPLIT_MODEL,
-            api_key=settings.CHATGPT_PAID_API_KEY,
+            api_key=api_key,
             reasoning_effort=OPENAI_PRO_SCENE_SPLIT_REASONING_EFFORT,
         )
     else:
         llm = ChatOpenAI(
             model=OPENAI_TEXT_MODEL,
-            api_key=settings.CHATGPT_PAID_API_KEY,
+            api_key=api_key,
             reasoning_effort=OPENAI_BASE_SCENE_SPLIT_REASONING_EFFORT,
         )
 
@@ -79,12 +84,12 @@ async def generate_scenes_automatic(
     word_count = len(script.split())
     cost = automatic_scene_split_cost(word_count, project.get("llm_model_id"))
 
-    characters = (
+    characters = cast(list[dict], (
         supabase.table("project_characters")
         .select("id, snapshot_name, snapshot_description")
         .eq("project_id", project["id"])
         .execute()
-    ).data
+    ).data)
 
     # Reserved before the LLM call, not after it succeeds — see app/credits.py.
     new_balance = reserve_project_credits(
@@ -92,11 +97,24 @@ async def generate_scenes_automatic(
     )
     try:
         draft = await _build_scene_split_draft(project, characters, script)
-    except HTTPException:
-        new_balance = refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
+        latest_project = _get_owned_project(payload.project_id, current_user.id)
+        if (latest_project.get("script") or "").strip() != script:
+            raise HTTPException(
+                status_code=409,
+                detail="Your saved script changed during generation. Existing scenes are unchanged. Try again with the new script.",
+            )
+    except Exception:
+        refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
         raise
 
-    inserted_scenes, scene_characters_rows = await persist_scene_split(project, characters, draft)
+    try:
+        inserted_scenes, scene_characters_rows = await persist_scene_split(latest_project, characters, draft)
+    except SceneNarrationMismatch as exc:
+        refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
+        raise HTTPException(
+            status_code=502,
+            detail=f"The AI’s scenes don’t match your saved script. {exc} Existing scenes are unchanged and your credits were refunded.",
+        ) from exc
     id_to_name = {c["id"]: c["snapshot_name"] for c in characters}
 
     response_scenes = [

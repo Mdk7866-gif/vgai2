@@ -253,7 +253,8 @@ export default function ProjectFolderPage() {
   const manualCost = Math.ceil(wordCount / WORDS_PER_CREDIT_MANUAL) || 0;
   const manualImageCost = Math.ceil(scenes.length / SCENES_PER_CREDIT_MANUAL) || 0;
   const hasStyleTemplate = !!project?.snapshot_styletemplate_name;
-  const canGenerateAutomatic = wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes;
+  const scriptIsSaved = !savingScript && scriptDraft === (project?.script ?? "");
+  const canSplitScenes = scriptIsSaved && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes;
 
   // Scenes "Generate All Images (Automatic)" will actually touch — already-
   // generated scenes are skipped, and so are scenes with no image prompt (that
@@ -340,20 +341,19 @@ export default function ProjectFolderPage() {
   };
 
   const handleGenerateScenesAutomatic = async () => {
-    if (!project || !requireAuth()) return;
-    const liveBalance = await refreshBalance();
-    if (liveBalance !== null && liveBalance < automaticCost) {
-      setAlert({
-        title: "Not enough credits",
-        message: `Splitting this script into scenes costs ${automaticCost} credits, you have ${liveBalance}.`,
-      });
-      return;
-    }
-
+    if (!project || !canSplitScenes || !requireAuth()) return;
     setGeneratingScenes(true);
-    // The backend reserves the cost before calling the LLM, so drop the balance now.
-    reserveBalance(automaticCost);
     try {
+      const liveBalance = await refreshBalance();
+      if (liveBalance !== null && liveBalance < automaticCost) {
+        setAlert({
+          title: "Not enough credits",
+          message: `Splitting this script into scenes costs ${automaticCost} credits, you have ${liveBalance}.`,
+        });
+        return;
+      }
+      // The backend reserves the cost before calling the LLM, so drop the balance now.
+      reserveBalance(automaticCost);
       const res = await authFetch("/projects/scenes/generate_automatic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -389,22 +389,19 @@ export default function ProjectFolderPage() {
   };
 
   const handleOpenManualScenes = async () => {
-    if (!project || !requireAuth()) return;
-    const liveBalance = await refreshBalance();
-    if (liveBalance !== null && liveBalance < manualCost) {
-      setAlert({
-        title: "Not enough credits",
-        message: `Splitting this script into scenes (manual) costs ${manualCost} credits, you have ${liveBalance}.`,
-      });
-      return;
-    }
-
+    if (!project || !canSplitScenes || !requireAuth()) return;
     setChargingManualScenes(true);
-    // Charged the instant this button is clicked, before the popup even shows
-    // the copy-paste prompt — see generate_scenes_manual_charge's docstring for
-    // why this can't wait until the user pastes a result back.
-    reserveBalance(manualCost);
     try {
+      const liveBalance = await refreshBalance();
+      if (liveBalance !== null && liveBalance < manualCost) {
+        setAlert({
+          title: "Not enough credits",
+          message: `Splitting this script into scenes (manual) costs ${manualCost} credits, you have ${liveBalance}.`,
+        });
+        return;
+      }
+      // Charge before the popup reveals the copy-paste prompt, not on paste-back.
+      reserveBalance(manualCost);
       const res = await authFetch("/projects/scenes/generate_manual_charge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -816,6 +813,7 @@ export default function ProjectFolderPage() {
             value={scriptDraft}
             onChange={(e) => setScriptDraft(e.target.value)}
             onBlur={handleScriptBlur}
+            readOnly={generatingScenes || chargingManualScenes}
             placeholder="Paste your script here…"
             rows={16}
             className="w-full flex-1 min-h-[320px] px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-400 transition-all resize-none leading-relaxed"
@@ -864,11 +862,17 @@ export default function ProjectFolderPage() {
         <p className="text-xs text-amber-600 dark:text-amber-400">Import a style template before generating scenes.</p>
       )}
 
+      {!scriptIsSaved && wordCount > 0 && scriptWordsOverLimit === 0 && (
+        <p role="status" className="text-xs text-slate-600 dark:text-slate-300">
+          {savingScript ? "Saving your script before scene splitting…" : "Click outside the script editor to save your changes before splitting scenes."}
+        </p>
+      )}
+
       {/* Action buttons */}
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={handleGenerateScenesAutomatic}
-          disabled={!canGenerateAutomatic}
+          disabled={!canSplitScenes}
           className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-action-foreground bg-action hover:bg-action-hover rounded-xl shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {generatingScenes ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
@@ -889,7 +893,7 @@ export default function ProjectFolderPage() {
 
         <button
           onClick={handleOpenManualScenes}
-          disabled={!canGenerateAutomatic || chargingManualScenes}
+          disabled={!canSplitScenes}
           className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 border border-emerald-100 dark:border-emerald-500/30 rounded-xl transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {chargingManualScenes ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardList className="w-4 h-4" />}

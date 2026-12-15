@@ -1,5 +1,6 @@
 import json
 import math
+from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
@@ -10,6 +11,7 @@ from app.credits import get_balance, reserve_project_credits
 from app.routes.project.projectcrud import _get_owned_project
 from app.routes.project.scenesplitcommon import (
     WORDS_PER_CREDIT_MANUAL,
+    SceneNarrationMismatch,
     SceneSplitDraft,
     persist_scene_split,
 )
@@ -111,14 +113,20 @@ async def generate_scenes_manual(
 
     draft = _parse_manual_response(payload.raw_response)
 
-    characters = (
+    characters = cast(list[dict], (
         supabase.table("project_characters")
         .select("id, snapshot_name, snapshot_description")
         .eq("project_id", project["id"])
         .execute()
-    ).data
+    ).data)
 
-    inserted_scenes, scene_characters_rows = await persist_scene_split(project, characters, draft)
+    try:
+        inserted_scenes, scene_characters_rows = await persist_scene_split(project, characters, draft)
+    except SceneNarrationMismatch as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The scenes don’t match your saved script. {exc} Correct the JSON and paste it again; existing scenes are unchanged.",
+        ) from exc
     id_to_name = {c["id"]: c["snapshot_name"] for c in characters}
 
     response_scenes = [

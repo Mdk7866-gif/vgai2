@@ -50,6 +50,53 @@ class SceneSplitDraft(BaseModel):
     compact_animation_prompt: str
 
 
+class SceneNarrationMismatch(ValueError):
+    """A draft does not partition the project's original narration."""
+
+
+def validate_scene_narration(script: str, scenes: list[SceneDraft]) -> None:
+    """Match each scene at the next source offset, never search ahead or rewrite text."""
+    if not scenes:
+        raise SceneNarrationMismatch("The response contains no scenes.")
+
+    cursor = 0
+    for index, scene in enumerate(scenes, start=1):
+        start = cursor
+        while start < len(script) and script[start].isspace():
+            start += 1
+        text = scene.scene_text.strip()
+        if not text:
+            raise SceneNarrationMismatch(f"Scene {index} has empty narration.")
+        if start == len(script):
+            raise SceneNarrationMismatch(f"Scene {index} adds narration after the end of the original script.")
+        if not script.startswith(text, start):
+            mismatch = 0
+            for expected, actual in zip(script[start : start + len(text)], text):
+                if expected != actual:
+                    break
+                mismatch += 1
+            expected_excerpt = script[start + mismatch : start + mismatch + 80]
+            if not expected_excerpt:
+                raise SceneNarrationMismatch(f"Scene {index} adds text after the end of the original script.")
+            raise SceneNarrationMismatch(
+                f"Scene {index} changes, skips, duplicates, or reorders narration. "
+                f"The original script continues with {expected_excerpt!r}."
+            )
+        if index > 1 and start == cursor:
+            # Unspaced scripts can still break at sentence punctuation (possibly
+            # followed by closing quotes). Don't let a split divide a word or number.
+            previous = scenes[index - 2].scene_text.rstrip().rstrip("\"'”’»)]}」』）】")
+            if not previous.endswith((".", "!", "?", "…", "。", "！", "？", "।", "॥", "؟")) or (
+                script[cursor - 1] == "." and script[cursor - 2 : cursor - 1].isdigit() and text[0].isdigit()
+            ):
+                raise SceneNarrationMismatch(f"Scene {index} begins inside uninterrupted text in the original script.")
+        cursor = start + len(text)
+
+    remaining = script[cursor:].lstrip()
+    if remaining:
+        raise SceneNarrationMismatch(f"The response ends early. The original script continues with {remaining[:80]!r}.")
+
+
 # Shared by automatic splitting and the manual copy-paste prompt. Keep
 # GenerateScenesManualPopUp.tsx's rules in step with this text. Nothing here
 # names a channel, a host, or a topic: those come from the style template and
@@ -73,8 +120,13 @@ SCENE_SPLIT_SYSTEM_MESSAGE = (
     "- compact_animation_prompt: ONE short reusable motion prefix. No repeated gesture. "
     "Scene animation prompts must NOT restate it.\n\n"
     "Scene text:\n"
-    "- scene_text is an exact copy of that narration slice. Do not add, cut, or "
-    "paraphrase words.\n"
+    "- Each scene_text must be one contiguous, verbatim copy from Full script, starting "
+    "where the previous scene ended (apart from whitespace between scenes). The scenes "
+    "must account for every character of narration from the first line through the last. "
+    "Keep exact spelling, capitalization, numbers, quotes, punctuation, and internal spaces "
+    "and line breaks. Do not paraphrase, correct, omit, repeat, or rearrange any text. "
+    "Copy short standalone lines too. Before returning, compare all scene_text values "
+    "against Full script in order and fix every mismatch. The server rejects a non-verbatim split.\n"
     "- Never break inside a sentence. A sentence ends at a period, exclamation mark, "
     "or question mark.\n"
     "- A short sentence may join the next complete sentence. A long sentence stays "
@@ -85,9 +137,8 @@ SCENE_SPLIT_SYSTEM_MESSAGE = (
     "opening length and a later length, use those soft targets instead. Keep about "
     "the first 10 to 15 scenes near the shorter range it names, then move toward "
     "the longer range it names. A long sentence still stays whole.\n"
-    "- Add one final scene only when the style description explicitly asks for an "
-    "ending line, such as a subscribe request. That scene_text is only the line the "
-    "style description gives. If it does not ask, add nothing.\n\n"
+    "- Never add narration from the style description. An outro or call to action "
+    "appears in scene_text only if it is already in Full script.\n\n"
     "Who is in the picture:\n"
     "- Use a listed character only when this sentence needs them to explain, react, "
     "narrate, or be the subject. Do not put the same character in every scene unless "
@@ -147,6 +198,7 @@ async def persist_scene_split(
     """Replaces the project's scene batch outright with `draft`'s scenes + video
     metadata. Returns (inserted_scenes, scene_characters_rows) for the caller to
     shape into a response."""
+    validate_scene_narration(project.get("script") or "", draft.scenes)
 
     # Regenerating replaces the previous batch outright — clean up its Cloudinary
     # assets first so re-splitting doesn't leave orphaned scene images/animations.
@@ -154,12 +206,12 @@ async def persist_scene_split(
     # dice from the same script, so every existing scene image/animation is now
     # stale — there's no reliable way to match old scenes to new ones and decide
     # which assets are still "the same", so all of them go.
-    old_scenes = (
+    old_scenes = cast(list[dict[str, str | None]], (
         supabase.table("scenes")
         .select("generated_image_url, generated_animation_url")
         .eq("project_id", project["id"])
         .execute()
-    ).data
+    ).data)
     for old in old_scenes:
         await delete_media(old.get("generated_image_url"), resource_type="image")
         await delete_media(old.get("generated_animation_url"), resource_type="video")
@@ -183,7 +235,7 @@ async def persist_scene_split(
         {
             "project_id": project["id"],
             "scene_number": i,
-            "scene_text": scene_draft.scene_text,
+            "scene_text": scene_draft.scene_text.strip(),
             "scene_image_prompt": f"{compact_image_prompt}. {scene_draft.scene_image_prompt.strip()}",
             "scene_animation_prompt": f"{compact_animation_prompt}. {scene_draft.scene_animation_prompt.strip()}",
         }
