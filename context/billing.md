@@ -4,7 +4,7 @@
 
 ## Spending
 
-Use `credits.py` helpers **before** provider work. The `spend_credits` RPC is authoritative for concurrent spend; insufficient balance maps to HTTP 402. Never replace it with a read/check/write. Project reservation books a separate expense RPC and compensates the debit if booking fails. Matching refund helpers reverse both balance and spend when provider work fails. Cancellation after work starts and stale successful results are not refunds.
+Use `credits.py` helpers **before** provider work. The `spend_credits` RPC is authoritative for concurrent spend; insufficient balance maps to HTTP 402. Never replace it with a read/check/write. Project reservation books a separate expense RPC and compensates the debit if booking fails. Matching refund helpers reverse both balance and spend when provider work fails. Cancellation after generation starts and stale successful results are not refunds. Animation cancelled during first-frame prompt preparation is refundable if video has not yet been submitted.
 
 | Action | Where the price is defined and mirrored |
 |---|---|

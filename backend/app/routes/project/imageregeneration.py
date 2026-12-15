@@ -33,6 +33,12 @@ router = APIRouter(prefix="/projects/image", tags=["projects-image"])
 # scene-splitting call, so it doesn't scale with tier the way that does.
 REWRITE_CREDIT_COST = 1
 
+_ANIMATION_SUBJECT_RULE = (
+    " The video model gets only the scene image and animation prompt, not the character sheet. "
+    "Tie each person's motion to distinct cues visible in the proposed shot, such as clothes, hair, "
+    "a prop, or starting position. Never identify a person by name alone, even if everyone uses one sheet."
+)
+
 SYNC_ANIMATION_SYSTEM_MESSAGE = (
     "You are a video-production assistant for an AI faceless-content creator. The "
     "user just edited this scene's image prompt by hand. Write a new animation "
@@ -47,7 +53,7 @@ SYNC_ANIMATION_SYSTEM_MESSAGE = (
     "image prompt includes an organization's logo, keep that logo still and "
     "readable. Do not morph it or swap it for another mark. Return "
     "only the new animation_prompt, self-contained (it will be used directly as "
-    "a final generation prompt, not edited further)."
+    "a final generation prompt, not edited further)." + _ANIMATION_SUBJECT_RULE
 )
 
 REGENERATE_SYSTEM_MESSAGE = (
@@ -69,7 +75,7 @@ REGENERATE_SYSTEM_MESSAGE = (
     "logo the scene does not name. The image prompt is 4 or 5 concrete sentences "
     "and the animation prompt is 2 to 4 sentences. Return image_prompt and "
     "animation_prompt only, each self-contained (they will be used directly as "
-    "final generation prompts, not edited further)."
+    "final generation prompts, not edited further)." + _ANIMATION_SUBJECT_RULE
 )
 
 
