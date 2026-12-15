@@ -92,7 +92,7 @@ export default function Home() {
         {!returning ? (
           <div id="workflow" className="min-w-0 rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-6 dark:border-white/10 dark:bg-slate-900">
             <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400"><Workflow className="h-4 w-4 text-brand-500" />How it works · select a step</div>
-            <div className="grid grid-cols-3 gap-2" aria-label="Explore the workflow">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Explore the workflow">
               {steps.map((item, index) => (
                 <button key={item.title} type="button" aria-pressed={step === index} aria-controls="workflow-detail" onClick={() => setStep(index)} className={`min-w-0 rounded-xl border px-2 py-3 text-left transition ${step === index ? "border-brand-300 bg-brand-50 text-brand-800 dark:border-brand-400/40 dark:bg-brand-400/10 dark:text-brand-200" : "border-transparent text-slate-500 hover:bg-white dark:text-slate-400 dark:hover:bg-white/5"}`}>
                   <span className="mb-2 block text-xs font-semibold">0{index + 1}</span><span className="block break-words text-xs font-semibold leading-5 sm:text-sm">{item.title}</span>
@@ -117,9 +117,9 @@ export default function Home() {
       </section>
 
       <section aria-label="Product update" className="rounded-2xl border border-brand-100 bg-brand-50/70 px-5 py-4 dark:border-brand-400/20 dark:bg-brand-400/10">
-        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 8.12.2026v2</p>
+        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 16.12.2026v3</p>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-          Scene splitting follows the style template and character sheet on each project. Sentences stay whole. A style can set a shorter opening and a longer pace later, and it can ask for a named organization&apos;s logo only in the scene that names it. A picture shows only the dates and numbers that sentence says.
+          One AI Editor stays open across Style Templates and Characters. Attach one style and several character sheets, paste a reference image, and review each draft before saving. Scene pictures use those sheets to recognize people without printing their name labels.
         </p>
       </section>
 

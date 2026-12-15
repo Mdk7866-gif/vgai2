@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { ArrowUp, ChevronRight, History, ImagePlus, Loader2, Paperclip, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, History, ImagePlus, Loader2, Paperclip, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import Image from "next/image";
 import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
@@ -52,6 +52,8 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   const [zoom, setZoom] = useState("");
   const [dragging, setDragging] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Summary | null>(null);
+  const [renaming, setRenaming] = useState<Summary | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const busy = useRef(false);
   const seen = useRef(0);
   const scroll = useRef<HTMLDivElement>(null);
@@ -186,12 +188,12 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   const images = (asset: Asset) => asset.kind === "style" ? (asset.draft.demo_image_urls as string[] | undefined) ?? [] : asset.draft.character_sheet_url ? [String(asset.draft.character_sheet_url)] : [];
 
   return <aside aria-labelledby={headingId} onDragOver={(event) => { if (event.dataTransfer.types.length) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={drop}
-    className={`min-h-0 min-w-0 ${open === false ? "hidden" : open === null ? "hidden lg:block" : "block"}`}>
-    <div className="relative flex h-full min-h-0 flex-col overflow-hidden border-slate-200 bg-white dark:border-white/10 dark:bg-surface lg:border-l">
+    className={`min-h-0 min-w-0 max-w-full selection:bg-amber-200 selection:text-slate-950 dark:selection:bg-amber-300 dark:selection:text-slate-950 ${open === false ? "hidden" : open === null ? "hidden lg:block" : "block"}`}>
+    <div className="relative flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden border-slate-200 bg-white dark:border-white/10 dark:bg-slate-950 lg:border-l">
       {dragging && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-brand-50/95 text-sm font-semibold text-brand-700 dark:bg-slate-950/95">Drop a style, character, or image</div>}
-      <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-white/10">
-        <div><h2 id={headingId} className="text-sm font-bold">AI Editor</h2><p className="truncate text-xs text-slate-500">{chat?.title ?? "One style and its characters"}</p></div>
-        <div className="flex gap-1">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 sm:px-4 dark:border-white/10">
+        <div className="min-w-0"><h2 id={headingId} className="text-sm font-bold">AI Editor</h2><p className="truncate text-xs text-slate-500">{chat?.title ?? "One style and its characters"}</p></div>
+        <div className="flex shrink-0 gap-1">
           <button type="button" className={SECONDARY} aria-label="Chat history" aria-pressed={showHistory} onClick={() => setShowHistory((value) => !value)}><History className="size-4" /></button>
           <button type="button" className={SECONDARY} aria-label="New chat" onClick={() => { setChat(null); setPastes((current) => { current.forEach((image) => URL.revokeObjectURL(image.url)); return []; }); setShowHistory(false); }}><Plus className="size-4" /></button>
           <button type="button" className={SECONDARY} aria-label="Close AI editor" onClick={() => setOpen(false)}><X className="size-4" /></button>
@@ -208,19 +210,30 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           {!chat && !showHistory && <p className="text-xs leading-relaxed text-slate-500">Drag a style from Style Templates, then characters from Characters. This chat stays open while you switch pages. Paste or drop reference images here, and remove any you added by mistake. A character sheet can be one person in several poses, or several different characters on one sheet.</p>}
           {showHistory && <div className="mb-4 space-y-2">
             <h3 className="text-xs font-bold uppercase text-slate-500">Recent chats</h3>
-            {history.map((item) => <div key={item.id} className="flex gap-1"><button type="button" className={`${SECONDARY} min-w-0 flex-1 justify-between`} onClick={() => void perform("Opening chat…", async () => {
-              const path = `/library-workspaces/${item.id}`;
-              const opened: Chat = item.kind === "workspace" ? await authFetch(path).then((res) => res.json()) : await post(`${path}/resume`, {});
-              setChat(opened); setShowHistory(false);
-            })}><span className="truncate">{item.title}</span><ChevronRight className="size-3" /></button>
-              <button type="button" className={SECONDARY} aria-label={`Delete chat: ${item.title}`} onClick={() => setDeleteTarget(item)}><Trash2 className="size-3.5" /></button></div>)}
+            {history.map((item) => <div key={item.id} className="flex gap-1">{renaming?.id === item.id ? (
+              <form className="flex min-w-0 flex-1 gap-1" onSubmit={(event) => { event.preventDefault(); const title = renameValue.trim(); if (!title) return; void perform("Renaming chat…", async () => { const renamed: Chat = await authFetch(`/library-workspaces/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) }).then((res) => res.json()); setHistory((items) => items.map((entry) => entry.id === item.id ? { ...entry, title: renamed.title } : entry)); setChat((current) => current?.id === item.id ? renamed : current); setRenaming(null); }); }}>
+                <input aria-label={`Rename ${item.title}`} value={renameValue} maxLength={200} autoFocus className={`${INPUT} min-w-0 flex-1`} onChange={(event) => setRenameValue(event.target.value)} />
+                <button type="submit" className={PRIMARY} disabled={!renameValue.trim()}>Save</button>
+                <button type="button" className={SECONDARY} onClick={() => setRenaming(null)}>Cancel</button>
+              </form>
+            ) : <>
+              <button type="button" className={`${SECONDARY} min-w-0 flex-1 justify-between`} onClick={() => void perform("Opening chat…", async () => {
+                const path = `/library-workspaces/${item.id}`;
+                const opened: Chat = item.kind === "workspace" ? await authFetch(path).then((res) => res.json()) : await post(`${path}/resume`, {});
+                setChat(opened); setShowHistory(false);
+              })}><span className="truncate">{item.title}</span><ChevronRight className="size-3" /></button>
+              <button type="button" className={SECONDARY} aria-label={`Rename chat: ${item.title}`} title="Rename chat" onClick={() => { setRenaming(item); setRenameValue(item.title); }}><Pencil className="size-3.5" /></button>
+              <button type="button" className={SECONDARY} aria-label={`Delete chat: ${item.title}`} onClick={() => setDeleteTarget(item)}><Trash2 className="size-3.5" /></button>
+            </>}</div>)}
             {moreHistory && <button type="button" className={SECONDARY} onClick={() => void loadHistory(historyPage + 1)}>Load older chats</button>}
           </div>}
           {chat && !showHistory && <>
-            <div className="mb-3 flex gap-2 overflow-x-auto pb-1">{chat.assets.map((asset) => <button type="button" key={asset.id} onClick={() => setActive(asset.id)} className={`shrink-0 rounded-xl border px-2 py-1 text-left text-xs ${asset.id === activeAsset?.id ? "border-brand-400 bg-brand-50 dark:bg-brand-500/10" : "border-slate-200 dark:border-white/10"}`}>
-              <span className="block font-bold uppercase">{asset.kind}</span><span className="block max-w-32 truncate">{String(asset.draft.name || "Untitled")}</span>{asset.dirty && <span className="text-amber-700">Unsaved</span>}
-            </button>)}{chat.references.map((ref) => <span key={ref.id} className="relative size-14 shrink-0"><button type="button" onClick={() => setZoom(ref.url)} className="relative size-full overflow-hidden rounded-lg border"><Image src={ref.url} alt={ref.name} fill unoptimized className="object-cover" /></button><button type="button" aria-label={`Remove ${ref.name}`} title="Remove image" className="absolute -right-1 -top-1 rounded-full bg-slate-900 p-0.5 text-white" onClick={() => chat && void perform("Removing image…", async () => setChat(await authFetch(`/library-workspaces/${chat.id}/references/${ref.id}?revision=${chat.revision}`, { method: "DELETE" }).then((res) => res.json())))}><X className="size-3" /></button></span>)}</div>
-            {activeAsset && <div className="mb-3 rounded-2xl border border-slate-200 p-3 text-xs dark:border-white/10">
+            <section aria-label="Working drafts" className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-300/40 dark:bg-amber-950/40 dark:text-amber-50">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-200">Working drafts · not chat</p>
+              <div className="mb-3 flex gap-2 overflow-x-auto pb-1">{chat.assets.map((asset) => <button type="button" key={asset.id} onClick={() => setActive(asset.id)} className={`shrink-0 rounded-xl border px-2 py-1 text-left text-xs ${asset.kind === "style" ? "border-violet-300 bg-violet-50 text-violet-950 dark:border-violet-300/40 dark:bg-violet-950 dark:text-violet-100" : "border-teal-300 bg-teal-50 text-teal-950 dark:border-teal-300/40 dark:bg-teal-950 dark:text-teal-100"} ${asset.id === activeAsset?.id ? "ring-2 ring-amber-500" : ""}`}>
+              <span className="block font-bold uppercase">{asset.kind}</span><span className="block max-w-32 truncate">{String(asset.draft.name || "Untitled")}</span>{asset.dirty && <span className="text-amber-700 dark:text-amber-300">Unsaved</span>}
+            </button>)}{chat.references.map((ref) => <span key={ref.id} className="relative size-14 shrink-0"><button type="button" onClick={() => setZoom(ref.url)} className="relative size-full overflow-hidden rounded-lg border border-amber-300"><Image src={ref.url} alt={ref.name} fill unoptimized className="object-cover" /></button><button type="button" aria-label={`Remove ${ref.name}`} title="Remove image" className="absolute -right-1 -top-1 rounded-full bg-slate-900 p-0.5 text-white" onClick={() => chat && void perform("Removing image…", async () => setChat(await authFetch(`/library-workspaces/${chat.id}/references/${ref.id}?revision=${chat.revision}`, { method: "DELETE" }).then((res) => res.json())))}><X className="size-3" /></button></span>)}</div>
+            {activeAsset && <div className="rounded-xl border border-amber-200 bg-white/80 p-3 text-xs text-slate-800 dark:border-white/10 dark:bg-slate-950/50 dark:text-slate-100">
               <div className="mb-2 flex items-center gap-2"><Sparkles className="size-3.5" /><strong className="truncate">{String(activeAsset.draft.name || "Untitled draft")}</strong>
                 <button type="button" className={`${SECONDARY} ml-auto`} onClick={() => chat && void perform("Removing…", async () => setChat(await authFetch(`/library-workspaces/${chat.id}/assets/${activeAsset.id}?revision=${chat.revision}`, { method: "DELETE" }).then((res) => res.json())))}>Remove</button></div>
               {Object.entries(FIELD_LABEL).filter(([key]) => activeAsset.draft[key]).map(([key, label]) => {
@@ -231,9 +244,10 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
               <div className="mt-2 grid grid-cols-2 gap-1">{images(activeAsset).map((url) => <button type="button" key={url} onClick={() => setZoom(url)} className="relative aspect-video overflow-hidden rounded-lg bg-slate-100"><Image src={url} alt="" fill unoptimized className="object-contain" /></button>)}</div>
               {activeAsset.dirty && <div className="mt-2 flex flex-wrap gap-1"><button type="button" className={SECONDARY} disabled={locked} onClick={() => save(activeAsset, "copy")}>Save as new</button>{activeAsset.can_apply && <button type="button" className={SECONDARY} disabled={locked} onClick={() => save(activeAsset, "apply")}>Apply to original</button>}<button type="button" className={SECONDARY} disabled={locked} onClick={() => chat && void perform("Discarding…", async () => setChat(await post(`/library-workspaces/${chat.id}/assets/${activeAsset.id}/discard`, { revision: chat.revision })))}>Discard changes</button></div>}
               <button type="button" className={`${SECONDARY} mt-2`} disabled={locked || (balance !== null && balance < (activeAsset.kind === "style" ? count : 1) * IMAGE_COST)} onClick={() => chat && void perform("Rendering…", async () => { const response: Reply = await post(`/library-workspaces/${chat.id}/assets/${activeAsset.id}/previews`, { revision: chat.revision, count: activeAsset.kind === "style" ? count : 1 }); setChat(response.chat); if (response.credits_remaining !== undefined) setBalance(response.credits_remaining); })}><ImagePlus className="size-3.5" />{activeAsset.kind === "style" ? `Render ${count} demo${count > 1 ? "s" : ""}` : "Render sheet"} · {(activeAsset.kind === "style" ? count : 1) * IMAGE_COST} credits</button>
-              {activeAsset.kind === "style" && <select aria-label="Demo count" className={`${INPUT} ml-2`} value={count} onChange={(event) => setCount(Number(event.target.value))}>{[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}</select>}
+              {activeAsset.kind === "style" && <select aria-label="Demo count" className={`${INPUT} ml-2 mt-2 max-w-full sm:mt-0`} value={count} onChange={(event) => setCount(Number(event.target.value))}>{[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}</select>}
             </div>}
-            <ol className="space-y-2">{chat.messages.map((message, index) => <li key={index} className={`rounded-2xl p-3 text-sm ${message.role === "user" ? "ml-6 bg-brand-50 dark:bg-brand-500/15" : "border border-slate-200 dark:border-white/10"}`}>
+            </section>
+            <ol className="space-y-2" aria-label="Conversation">{chat.messages.map((message, index) => <li key={index} className={`rounded-2xl p-3 text-sm ${message.role === "user" ? "ml-0 sm:ml-6 bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100" : "border border-slate-200 bg-white dark:border-white/10 dark:bg-slate-900"}`}>
               <p className="whitespace-pre-wrap">{message.content}</p>
               {message.asset_changes?.map((group) => <details key={group.id} className="mt-2 text-xs"><summary>{group.name}: review changes</summary>{Object.entries(group.changes).map(([key, change]) => <p key={key} className="mt-1"><strong>{FIELD_LABEL[key] ?? key}: </strong>{change.before || "—"} → {change.after || "—"}</p>)}</details>)}
             </li>)}</ol>
@@ -241,7 +255,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           {pending && <p role="status" className="mt-3 flex items-center gap-2 text-xs text-slate-500"><Loader2 className="size-4 animate-spin" />{pending}</p>}
         </div>
         {(error || notice) && <p role={error ? "alert" : "status"} className={`px-4 text-xs ${error ? "text-red-700" : "text-emerald-700"}`}>{error || notice}</p>}
-        <footer className="border-t border-slate-200 p-3 dark:border-white/10">
+        <footer className="border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-white/10">
           {pastes.length > 0 && <div className="mb-2 flex gap-2 overflow-x-auto">{pastes.map((image) => <span key={image.id} className="relative size-16 shrink-0"><Image src={image.url} alt={image.file.name} fill unoptimized className="rounded-lg border object-cover" /><button type="button" aria-label={`Remove ${image.file.name}`} title="Remove image" className="absolute -right-1 -top-1 rounded-full bg-slate-900 p-0.5 text-white" onClick={() => removeStaged(image.id)}><X className="size-3" /></button></span>)}</div>}
           <textarea aria-label="What should change?" value={instruction} onPaste={paste} onChange={(event) => setInstruction(event.target.value)} rows={2} maxLength={4000} placeholder="Paste or drop a reference image, then describe the changes…" className={`${INPUT} w-full resize-none`} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send(); } }} />
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

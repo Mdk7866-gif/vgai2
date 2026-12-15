@@ -48,7 +48,7 @@ export const MainLayout = ({ children }: { children: React.ReactNode }) => {
   }, [isMobileMenuOpen]);
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-background text-slate-800 dark:text-slate-100 font-sans selection:bg-brand-100 dark:selection:bg-brand-900/40 selection:text-brand-900 dark:selection:text-brand-200">
+    <div className="flex h-dvh w-full max-w-full overflow-hidden bg-background text-slate-800 dark:text-slate-100 font-sans selection:bg-amber-200 selection:text-slate-950 dark:selection:bg-amber-300 dark:selection:text-slate-950">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-brand-600 focus:px-5 focus:py-3 focus:text-white">Skip to content</a>
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
