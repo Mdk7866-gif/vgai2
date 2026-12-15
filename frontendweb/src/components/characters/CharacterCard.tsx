@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { Pencil, Trash2, Star, Loader2 } from "lucide-react";
+import { Download, Loader2, Pencil, Share2, Star, Trash2 } from "lucide-react";
+import { downloadCharacterFile, shareCharacterFile, type PortableCharacter } from "@/lib/characterShare";
+import { authFetch } from "@/lib/api";
 import type { Character } from "@/types/character";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 
@@ -11,6 +13,7 @@ interface CharacterCardProps {
   onEdit: (character: Character) => void;
   onDelete: (character: Character) => void;
   onToggleDefault: (character: Character) => void;
+  onShareError?: (message: string) => void;
   togglingDefault?: boolean;
 }
 
@@ -19,9 +22,15 @@ export const CharacterCard = ({
   onEdit,
   onDelete,
   onToggleDefault,
+  onShareError,
   togglingDefault = false,
 }: CharacterCardProps) => {
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const portable = async () => {
+    const res = await authFetch(`/characters/export/${character.id}`);
+    return await res.json() as PortableCharacter;
+  };
 
   return (
     <div className="group bg-white dark:bg-surface border border-slate-200/80 dark:border-white/10 rounded-3xl overflow-hidden shadow-sm hover:border-brand-300 dark:hover:border-brand-400/40 hover:shadow-xl hover:shadow-brand-950/10 motion-safe:hover:-translate-y-1 transition-all duration-200">
@@ -62,6 +71,8 @@ export const CharacterCard = ({
         </button>
 
         <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+          <button type="button" aria-label={`Download ${character.name}`} title="Download character file" className="p-2 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-200 hover:text-emerald-600 shadow-sm cursor-pointer" onClick={(event) => { event.stopPropagation(); void portable().then((file) => downloadCharacterFile(file, character.name)).catch((err) => onShareError?.(err instanceof Error ? err.message : "Could not download this character.")); }}><Download className="w-3.5 h-3.5" /></button>
+          <button type="button" aria-label={`Share ${character.name}`} title="Share" disabled={sharing} className="p-2 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-200 hover:text-sky-600 shadow-sm cursor-pointer disabled:opacity-60" onClick={(event) => { event.stopPropagation(); setSharing(true); void portable().then((file) => shareCharacterFile(file, character.name)).catch((err) => onShareError?.(err instanceof Error ? err.message : "Could not share this character.")).finally(() => setSharing(false)); }}>{sharing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Share2 className="w-3.5 h-3.5" />}</button>
           <button
             onClick={(e) => {
               e.stopPropagation();

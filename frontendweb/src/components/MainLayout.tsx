@@ -5,11 +5,17 @@ import { usePathname } from "next/navigation";
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
 import Footer from "./Footer";
+import LibraryWorkspace from "./LibraryWorkspace";
+import LibraryWorkspaceChat from "./LibraryWorkspaceChat";
+import { useAuth } from "@/context/AuthContext";
+import { useLibraryEditor } from "@/context/LibraryEditorContext";
 
 export const MainLayout = ({ children }: { children: React.ReactNode }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const pathname = usePathname();
   const isLibrary = pathname === "/style_templates" || pathname === "/characters";
+  const { user, requireAuth } = useAuth();
+  const { open } = useLibraryEditor();
 
   const sidebarRef = useRef<HTMLDivElement>(null);
 
@@ -67,7 +73,11 @@ export const MainLayout = ({ children }: { children: React.ReactNode }) => {
         <Navbar mobileMenuOpen={isMobileMenuOpen} onMenuClick={() => setIsMobileMenuOpen(true)} />
         
         <main id="main-content" tabIndex={-1} className={`relative min-h-0 min-w-0 flex-1 ${isLibrary ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto px-4 py-5 md:px-8 md:py-7"}`}>
-          {isLibrary ? children : (
+          {isLibrary ? (
+            <LibraryWorkspace editorOpen={open} editor={<LibraryWorkspaceChat userId={user?.id} requireAuth={requireAuth} />}>
+              {children}
+            </LibraryWorkspace>
+          ) : (
             <div className="mx-auto h-full w-full min-w-0 max-w-7xl 2xl:max-w-[100rem]">{children}</div>
           )}
         </main>

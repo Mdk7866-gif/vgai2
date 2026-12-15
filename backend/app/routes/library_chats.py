@@ -45,6 +45,7 @@ from app.supabase import supabase
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/library-chats", tags=["library-chats"])
 Kind = Literal["style", "character"]
+ChatKind = Literal["style", "character", "workspace"]
 Ratio = Literal["16:9", "9:16"]
 Model = Literal["gpt-6-luna", "gpt-6.2-sol"]
 MODELS = {"gpt-6-luna": (OPENAI_TEXT_MODEL, 1), "gpt-6.2-sol": (OPENAI_PRO_SCENE_SPLIT_MODEL, 2)}
@@ -127,18 +128,19 @@ class StyleChanges(CharacterChanges):
     youtube_thumbnail_image_prompt: str | None
 
 
-def _chat_query(user_id: str, kind: Kind):
-    return supabase.table("library_ai_chats").select("*").eq("user_id", user_id).eq("kind", kind)
+def _chat_query(user_id: str, kind: ChatKind | None):
+    query = supabase.table("library_ai_chats").select("*").eq("user_id", user_id)
+    return query.eq("kind", kind) if kind is not None else query
 
 
-def _chat_write(user_id: str, kind: Kind, chat_id: str, fields: dict):
+def _chat_write(user_id: str, kind: ChatKind, chat_id: str, fields: dict):
     return (
         supabase.table("library_ai_chats").update(fields)
         .eq("user_id", user_id).eq("kind", kind).eq("id", chat_id)
     )
 
 
-def _get_chat(user_id: str, kind: Kind, chat_id: str) -> dict:
+def _get_chat(user_id: str, kind: ChatKind | None, chat_id: str) -> dict:
     result = _chat_query(user_id, kind).eq("id", chat_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Chat not found.")
@@ -156,7 +158,7 @@ def _public(chat: dict) -> dict:
     }
 
 
-def _claim(user_id: str, kind: Kind, chat_id: str, revision: int | None, *, events: int = 0) -> dict:
+def _claim(user_id: str, kind: ChatKind | None, chat_id: str, revision: int | None, *, events: int = 0) -> dict:
     chat = _get_chat(user_id, kind, chat_id)
     if _busy(chat) or (revision is not None and chat["revision"] != revision):
         raise HTTPException(status_code=409, detail="This chat is busy or has changed. Reload it before trying again.")
@@ -165,22 +167,30 @@ def _claim(user_id: str, kind: Kind, chat_id: str, revision: int | None, *, even
         raise HTTPException(status_code=409, detail="This chat is full. Save your draft and start a new chat to continue editing.")
     # Compare-and-set across browser tabs and server workers. A dead worker's
     # lease expires; its old revision can never overwrite later work.
-    rows = _chat_write(user_id, kind, chat_id, {
+    rows = _chat_write(user_id, chat["kind"], chat_id, {
         "revision": revision + 1,
-        "busy_until": (datetime.now(UTC) + timedelta(minutes=10)).isoformat(),
+        "busy_until": _lease_expiration(),
     }).eq("revision", revision).execute().data
     if not rows:
         raise HTTPException(status_code=409, detail="This chat changed in another request. Reload it to continue.")
     return rows[0]
 
 
-def _finish(chat: dict, fields: dict) -> dict:
+def _lease_expiration() -> str:
+    return (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+
+
+def _finish_row(chat: dict, fields: dict) -> dict:
     result = _chat_write(chat["user_id"], chat["kind"], chat["id"], {
         **fields, "busy_until": None, "updated_at": datetime.now(UTC).isoformat(),
     }).eq("revision", chat["revision"]).execute()
     if not result.data:
         raise HTTPException(status_code=409, detail="This chat changed before the result could be saved.")
-    return _public(result.data[0])
+    return result.data[0]
+
+
+def _finish(chat: dict, fields: dict) -> dict:
+    return _public(_finish_row(chat, fields))
 
 
 def _release(chat: dict) -> None:
@@ -293,32 +303,38 @@ async def start_character_upload(
         raise
 
 
+def _attachment_row(kind: Kind, payload: StartChat, user_id: str) -> dict:
+    if payload.source == "file":
+        if kind != "style" or not payload.style:
+            raise HTTPException(status_code=422, detail="Choose a style template JSON file.")
+        return payload.style.model_dump()
+    if payload.source == "library":
+        try:
+            identifier = str(UUID(payload.identifier or ""))
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Library item not found.") from None
+        rows = supabase.table(LIBRARIES[kind]).select("*").eq("id", identifier).eq("user_id", user_id).execute().data
+        if not rows:
+            raise HTTPException(status_code=404, detail="Library item not found.")
+    else:
+        rows = (
+            supabase.table(CATALOGS[kind]).select("*").eq("slug", payload.identifier or "")
+            .eq("is_published", True).execute().data
+        )
+        if not rows:
+            raise HTTPException(status_code=404, detail="Starter item not found.")
+    return cast(dict, rows[0])
+
+
 @router.post("/{kind}")
 async def start_chat(kind: Kind, payload: StartChat, user: SupabaseUser = Depends(get_current_user)):
     chat_id = str(uuid4())
     folder = _chat_folder(user.id, chat_id)
     copied: list[str] = []
-    source: dict | None = None
     try:
-        if payload.source == "file":
-            if kind != "style" or not payload.style:
-                raise HTTPException(status_code=422, detail="Choose a style template JSON file.")
-            # Portable documents don't prove ownership of their preview links.
-            row = payload.style.model_dump()
-        elif payload.source == "library":
-            try:
-                identifier = str(UUID(payload.identifier or ""))
-            except ValueError:
-                raise HTTPException(status_code=404, detail="Library item not found.") from None
-            rows = supabase.table(LIBRARIES[kind]).select("*").eq("id", identifier).eq("user_id", user.id).execute().data
-            if not rows:
-                raise HTTPException(status_code=404, detail="Library item not found.")
-            source = row = cast(dict, rows[0])
-        else:
-            rows = supabase.table(CATALOGS[kind]).select("*").eq("slug", payload.identifier or "").eq("is_published", True).execute().data
-            if not rows:
-                raise HTTPException(status_code=404, detail="Starter item not found.")
-            row = cast(dict, rows[0])
+        row = _attachment_row(kind, payload, user.id)
+        source = row if payload.source == "library" else None
+        # Portable documents don't prove ownership of their preview links.
         if kind == "style":
             draft = _style_draft(row)
             if payload.source != "file":
@@ -342,18 +358,21 @@ async def get_chat(kind: Kind, chat_id: UUID, user: SupabaseUser = Depends(get_c
 
 @router.delete("/{kind}/{chat_id}", status_code=204)
 async def delete_chat(kind: Kind, chat_id: UUID, user: SupabaseUser = Depends(get_current_user)) -> Response:
-    identifier = str(chat_id)
+    return await _delete_owned_chat(user.id, kind, str(chat_id))
+
+
+async def _delete_owned_chat(user_id: str, kind: ChatKind | None, identifier: str) -> Response:
     # Acquire the same lease as edit/render/save before removing any media.
-    chat = _claim(user.id, kind, identifier, None)
+    chat = _claim(user_id, kind, identifier, None)
     try:
         try:
-            await run_in_threadpool(_delete_chat_images, user.id, identifier)
+            await run_in_threadpool(_delete_chat_images, user_id, identifier)
         except Exception as exc:
             logger.exception("Could not remove library chat images")
             raise HTTPException(status_code=502, detail="Could not remove all chat images. Please try deleting this chat again.") from exc
         deleted = (
             supabase.table("library_ai_chats").delete()
-            .eq("user_id", user.id).eq("kind", kind).eq("id", identifier)
+            .eq("user_id", user_id).eq("kind", chat["kind"]).eq("id", identifier)
             .eq("revision", chat["revision"]).execute().data
         )
         if not deleted:
@@ -371,8 +390,12 @@ def _word_limit(text: str, limit: int) -> str:
 
 
 def _apply_changes(kind: Kind, draft: dict, response: CharacterChanges) -> tuple[dict, dict]:
+    return _apply_field_changes(kind, draft, response.model_dump(exclude={"summary"}, exclude_none=True))
+
+
+def _apply_field_changes(kind: Kind, draft: dict, changes: dict) -> tuple[dict, dict]:
     updated = {**draft}
-    for key, value in response.model_dump(exclude={"summary"}, exclude_none=True).items():
+    for key, value in changes.items():
         value = value.strip()
         if key == "aspect_ratio":
             updated["image_aspect_ratio"] = updated["video_aspect_ratio"] = value
@@ -419,8 +442,9 @@ async def _edit_draft(kind: Kind, chat: dict, instruction: str, model: str) -> C
         )
     else:
         system += (
-            f"The description is also the visual brief for editing the attached character sheet (max {MAX_CHARACTER_DESCRIPTION_WORDS} words). "
-            "Describe the full desired appearance including retained identity and changed details. Keep the multi-view reference sheet format."
+            f"The description is the visual brief for the attached character sheet (max {MAX_CHARACTER_DESCRIPTION_WORDS} words). "
+            "A sheet may show one character in several views, or several different characters together. Describe the full desired sheet, "
+            "including retained people and the requested change. Do not change a lineup into a single-character turnaround, or the reverse, unless asked."
         )
     context = {key: chat["draft"].get(key) for key in (STYLE_FIELDS if kind == "style" else ("name", "description"))}
     history = [item for item in chat["messages"] if item["role"] != "event"][-10:]
@@ -507,10 +531,10 @@ async def _read_reference(url: str) -> tuple[bytes, str]:
 async def _render_sheet(draft: dict, folder: str) -> str:
     content, mime = await _read_reference(draft["character_sheet_url"])
     prompt = (
-        f"Edit this character reference sheet for {draft['name']}. Desired appearance: {draft['description']}\n"
-        "Apply the changes consistently to every view. Preserve the identity and design details not changed by this brief. "
-        "Use two rows on a pure white background: five labeled full-body views and six labeled expression close-ups. "
-        "Preserve the reference's visual style unless the brief explicitly changes it."
+        f"Edit this character sheet for {draft['name']}. Desired sheet: {draft['description']}\n"
+        "The sheet may contain one character or several different characters. Edit the supplied image and preserve its layout, "
+        "people, labels, poses, and style except where the brief explicitly changes them. Do not replace a multi-character lineup "
+        "with a single-character turnaround, or the reverse, unless the brief asks for that. Use a plain white background unless the brief says otherwise."
     )
     try:
         async with asyncio.timeout(240):

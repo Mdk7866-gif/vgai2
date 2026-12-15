@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, Users, LogIn, Sparkles, Library } from "lucide-react";
+import { FileDown, Plus, Users, LogIn, Sparkles, Library } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
-import LibraryAIChat, { LibraryChatCard, LibraryChatToggle, type LibraryChatAttachment } from "@/components/LibraryAIChat";
-import LibraryWorkspace, { LIBRARY_CARD_GRID } from "@/components/LibraryWorkspace";
+import { LibraryChatCard, LibraryChatToggle } from "@/components/LibraryAIChat";
+import { LIBRARY_CARD_GRID } from "@/components/LibraryWorkspace";
 import Pagination from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
 import { useAuth } from "@/context/AuthContext";
+import { useLibraryEditor } from "@/context/LibraryEditorContext";
 import { authFetch } from "@/lib/api";
+import { parseCharacterImport } from "@/lib/characterShare";
 import type { Character, DefaultCharacter } from "@/types/character";
 import CharacterCard from "@/components/characters/CharacterCard";
 import DefaultCharacterCardPopUp from "@/components/characters/DefaultCharacterCardPopUp";
@@ -42,19 +44,38 @@ export default function CharactersPage() {
   const { user, requireAuth, loading: authLoading } = useAuth();
 
   const [characters, setCharacters] = useState<Character[]>([]);
-  const [chatOpen, setChatOpen] = useState<boolean | null>(null);
-  const [chatAttachment, setChatAttachment] = useState<(LibraryChatAttachment & { requestId: number }) | null>(null);
-  const attachToChat = (item: LibraryChatAttachment) => {
+  const { requestAttach, subscribeSaved, setOpen } = useLibraryEditor();
+  const importInputRef = React.useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const attachToChat = (item: { source: "library" | "starter"; identifier: string }) => {
     if (!requireAuth()) return;
-    setChatOpen(true);
-    setChatAttachment((previous) => ({ ...item, requestId: (previous?.requestId ?? 0) + 1 }));
+    requestAttach({ kind: "character", ...item });
   };
-  const acceptChatSave = (saved: Character) => {
-    setCharacters((items) => items.some((item) => item.id === saved.id)
-      ? items.map((item) => item.id === saved.id ? saved : item) : [saved, ...items]);
-  };
+  useEffect(() => subscribeSaved((saved) => {
+    if (saved.kind !== "character") return;
+    const item = saved.item as Character;
+    setCharacters((items) => items.some((current) => current.id === item.id) ? items.map((current) => current.id === item.id ? item : current) : [item, ...items]);
+  }), [subscribeSaved]);
   const revealDropTarget = () => {
-    if (chatOpen === false && window.matchMedia("(min-width: 64rem)").matches) setChatOpen(true);
+    if (window.matchMedia("(min-width: 64rem)").matches) setOpen(true);
+  };
+  const handleImportFile = async (picked: File | null) => {
+    if (!picked || !requireAuth()) return;
+    setImporting(true);
+    try {
+      const imported = parseCharacterImport(await picked.text());
+      const body = new FormData();
+      body.append("name", imported.name);
+      body.append("description", imported.description);
+      body.append("is_default", "false");
+      body.append("character_sheet", imported.sheet);
+      const created: Character = await authFetch("/characters/create", { method: "POST", body }).then((res) => res.json());
+      setCharacters((items) => [created, ...items]);
+    } catch (err) {
+      setAlert({ title: "Import failed", message: err instanceof Error ? err.message : "Could not import this character." });
+    } finally {
+      setImporting(false);
+    }
   };
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -279,11 +300,7 @@ export default function CharactersPage() {
   };
 
   return (
-    <LibraryWorkspace editorOpen={chatOpen} editor={
-      <LibraryAIChat<Character> key={user?.id ?? "guest"} kind="character" userId={user?.id} requireAuth={requireAuth}
-        open={chatOpen} onClose={() => setChatOpen(false)} requested={chatAttachment}
-        library={characters} starters={defaults.map((item) => ({ id: item.slug, name: item.name }))} onSaved={acceptChatSave} />
-    }>
+    <>
       <div className="relative flex flex-col items-start justify-between gap-6 overflow-hidden rounded-3xl border border-brand-200/60 bg-gradient-to-br from-white via-brand-50/70 to-cyan-50/60 p-6 shadow-sm dark:border-white/10 dark:from-surface dark:via-surface dark:to-slate-900 lg:p-8">
         <div>
           <p className="eyebrow mb-3">Your recurring cast</p>
@@ -333,7 +350,11 @@ export default function CharactersPage() {
             <Plus className="w-5 h-5" />
             <span>Add Character</span>
           </button>
-          <LibraryChatToggle onOpen={() => setChatOpen(true)} />
+          <input ref={importInputRef} hidden type="file" accept=".json,application/json,.txt,text/plain" onChange={(event) => { void handleImportFile(event.target.files?.[0] ?? null); event.target.value = ""; }} />
+          <button type="button" onClick={() => requireAuth() && importInputRef.current?.click()} disabled={importing} className="flex items-center gap-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-emerald-600 dark:text-emerald-400 px-5 py-2.5 rounded-xl font-medium shadow-sm transition-all active:scale-95 flex-1 sm:flex-none justify-center cursor-pointer ring-1 ring-emerald-200 dark:ring-emerald-500/40 disabled:opacity-60">
+            <FileDown className="w-5 h-5" /><span>{importing ? "Importing…" : "Import"}</span>
+          </button>
+          <LibraryChatToggle onOpen={() => setOpen(true)} />
         </div>
       </div>
 
@@ -390,6 +411,7 @@ export default function CharactersPage() {
                   onEdit={handleEditClick}
                   onDelete={handleDeleteClick}
                   onToggleDefault={handleToggleDefault}
+                  onShareError={(message) => setAlert({ title: "Could not share character", message })}
                   togglingDefault={togglingDefaultId === character.id}
                 />
               </LibraryChatCard>
@@ -458,6 +480,6 @@ export default function CharactersPage() {
         message={alert?.message ?? ""}
         type="error"
       />
-    </LibraryWorkspace>
+    </>
   );
 }

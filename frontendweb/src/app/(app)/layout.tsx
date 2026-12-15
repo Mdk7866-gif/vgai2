@@ -1,5 +1,6 @@
 import React from "react";
 import MainLayout from "@/components/MainLayout";
+import { LibraryEditorProvider } from "@/context/LibraryEditorContext";
 
 // Deliberately does NOT gate on AuthContext's `loading` (the initial
 // getSession() resolution) the way this used to. That blocked the entire
@@ -10,5 +11,5 @@ import MainLayout from "@/components/MainLayout";
 // `user` (see CLAUDE.md's "gated actions, not gated views" pattern), so
 // there's nothing left for this layout to block on.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  return <MainLayout>{children}</MainLayout>;
+  return <LibraryEditorProvider><MainLayout>{children}</MainLayout></LibraryEditorProvider>;
 }

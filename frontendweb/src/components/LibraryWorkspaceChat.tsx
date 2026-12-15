@@ -1,0 +1,241 @@
+"use client";
+
+import { useCallback, useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { ArrowUp, ChevronRight, History, ImagePlus, Loader2, Paperclip, Plus, Sparkles, Trash2, X } from "lucide-react";
+import Image from "next/image";
+import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
+import CreditCoinIcon from "@/components/CreditCoinIcon";
+import ImageZoomPopUp from "@/components/ImageZoomPopUp";
+import { useCreditBalance } from "@/context/CreditBalanceContext";
+import { useLibraryEditor, type LibraryAssetKind } from "@/context/LibraryEditorContext";
+import { authFetch } from "@/lib/api";
+import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
+import type { Character } from "@/types/character";
+import type { StyleTemplate } from "@/types/styletemplate";
+
+type Summary = { id: string; title: string; updated_at: string; kind: string };
+type Change = { before: string | null; after: string | null };
+type Message = { role: string; content: string; model?: string; credits?: number; images?: string[]; asset_changes?: { id: string; name: string; changes: Record<string, Change> }[]; changes?: Record<string, Change> };
+type Asset = { id: string; kind: LibraryAssetKind; draft: Record<string, string | string[] | boolean | null>; can_apply: boolean; dirty: boolean };
+type Reference = { id: string; name: string; url: string };
+type Chat = Summary & { revision: number; busy: boolean; messages: Message[]; assets: Asset[]; references: Reference[] };
+type Reply = { chat: Chat; credits_remaining?: number; item?: StyleTemplate | Character };
+const MODELS = { "gpt-6-luna": { name: "GPT-6 Luna", cost: 1 }, "gpt-6.2-sol": { name: "GPT-6.2 Sol", cost: 2 } } as const;
+const IMAGE_COST = 4;
+const DRAG_TYPE = "application/x-vgai-library-item";
+const FIELD_LABEL: Record<string, string> = { description: "Description", image_prompt: "Image prompt", animation_prompt: "Animation prompt", image_aspect_ratio: "Aspect ratio", scene_density: "Scene density", best_for: "Best for" };
+const SECONDARY = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10";
+const PRIMARY = "inline-flex items-center justify-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:opacity-50";
+const INPUT = "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm dark:border-white/15 dark:bg-slate-900 dark:text-slate-100";
+
+const post = (path: string, body: object) => authFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((res) => res.json());
+
+export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?: string; requireAuth: () => boolean }) {
+  const headingId = useId();
+  const { open, setOpen, attachment, publishSaved } = useLibraryEditor();
+  const { balance, setBalance, refreshBalance } = useCreditBalance();
+  const [chat, setChat] = useState<Chat | null>(null);
+  const [history, setHistory] = useState<Summary[]>([]);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [moreHistory, setMoreHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [model, setModel] = useState<keyof typeof MODELS>("gpt-6-luna");
+  const [instruction, setInstruction] = useState("");
+  const [pastes, setPastes] = useState<File[]>([]);
+  const [count, setCount] = useState(1);
+  const [active, setActive] = useState("");
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [zoom, setZoom] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Summary | null>(null);
+  const busy = useRef(false);
+  const seen = useRef(0);
+  const scroll = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const locked = Boolean(pending || chat?.busy);
+  const activeAsset = chat?.assets.find((asset) => asset.id === active) ?? chat?.assets[0];
+
+  const loadHistory = useCallback(async (page = 0) => {
+    const data: { items: Summary[]; has_more: boolean } = await authFetch(`/library-workspaces?page=${page}`).then((res) => res.json());
+    setHistory((prev) => page ? [...prev, ...data.items.filter((item) => !prev.some(({ id }) => id === item.id))] : data.items);
+    setHistoryPage(page);
+    setMoreHistory(data.has_more);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    const timer = window.setTimeout(() => void loadHistory().catch(() => setError("Couldn't load chats.")), 0);
+    return () => window.clearTimeout(timer);
+  }, [userId, loadHistory]);
+  useEffect(() => { if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [chat?.messages.length, pending, pastes.length]);
+
+  const perform = useCallback(async (label: string, action: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true; setPending(label); setError(""); setNotice("");
+    try { await action(); } catch (err) { setError(err instanceof Error ? err.message : "Something went wrong. Try again."); void refreshBalance(); }
+    finally { busy.current = false; setPending(""); }
+  }, [refreshBalance]);
+
+  const ensure = useCallback(async () => {
+    if (chat && !showHistory) return chat;
+    const created: Chat = await post("/library-workspaces", {});
+    setChat(created); setShowHistory(false); void loadHistory();
+    return created;
+  }, [chat, showHistory, loadHistory]);
+
+  const upload = useCallback(async (current: Chat, role: "reference" | "character", name: string, sheet: File) => {
+    const body = new FormData();
+    body.append("revision", String(current.revision)); body.append("role", role); body.append("name", name); body.append("sheet", sheet);
+    const next: Chat = await authFetch(`/library-workspaces/${current.id}/uploads`, { method: "POST", body }).then((res) => res.json());
+    setChat(next);
+    return next;
+  }, []);
+
+  const attach = useCallback((item: { kind: LibraryAssetKind; source: "library" | "starter" | "file"; identifier?: string; style?: object }, sheet?: File) => {
+    if (!requireAuth()) return;
+    void perform(sheet && item.source !== "file" ? "Adding image…" : "Attaching…", async () => {
+      let current = await ensure();
+      if (sheet && item.source !== "file") {
+        current = await upload(current, item.kind === "character" && item.source === "library" ? "character" : "reference", item.identifier || "Reference", sheet);
+        return;
+      }
+      const next: Chat = await post(`/library-workspaces/${current.id}/attachments`, { revision: current.revision, ...item });
+      setChat(next);
+    });
+  }, [ensure, perform, requireAuth, upload]);
+
+  useEffect(() => {
+    if (!attachment || seen.current === attachment.requestId || pending) return;
+    const timer = window.setTimeout(() => { seen.current = attachment.requestId; attach(attachment); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [attachment, attach, pending]);
+
+  const addFiles = (files: File[], role: "reference" | "character" = "reference") => {
+    const images = files.filter((item) => item.type.startsWith("image/"));
+    if (!images.length) return;
+    if (!chat) { setPastes((prev) => [...prev, ...images].slice(0, 8)); return; }
+    void perform("Adding image…", async () => {
+      let current = chat;
+      for (const image of images.slice(0, 8)) current = await upload(current, role, image.name.replace(/\.[^.]+$/, "").slice(0, 200) || "Reference", image);
+    });
+  };
+
+  const paste = (event: ClipboardEvent) => {
+    const images = Array.from(event.clipboardData.files).filter((item) => item.type.startsWith("image/"));
+    if (!images.length) return;
+    event.preventDefault();
+    if (!requireAuth()) return;
+    addFiles(images);
+  };
+
+  const drop = (event: DragEvent) => {
+    if (![...event.dataTransfer.types].includes(DRAG_TYPE) && !event.dataTransfer.files.length) return;
+    event.preventDefault(); setDragging(false);
+    if (!requireAuth()) return;
+    const card = event.dataTransfer.getData(DRAG_TYPE);
+    if (card) {
+      const item = JSON.parse(card) as { kind: LibraryAssetKind; identifier: string };
+      attach({ kind: item.kind, source: "library", identifier: item.identifier });
+      return;
+    }
+    const dropped = event.dataTransfer.files[0];
+    if (!dropped) return;
+    if (dropped.type.startsWith("image/")) addFiles([dropped], "character");
+    else void perform("Attaching style file…", async () => {
+      const style = parseStyleTemplateImport(await dropped.text());
+      const current = await ensure();
+      setChat(await post(`/library-workspaces/${current.id}/attachments`, { revision: current.revision, kind: "style", source: "file", style }));
+    });
+  };
+
+  const send = () => {
+    if (!instruction.trim() || (balance !== null && balance < MODELS[model].cost)) return;
+    void perform("Updating the drafts…", async () => {
+      let current = await ensure();
+      for (const image of pastes) current = await upload(current, "reference", image.name.replace(/\.[^.]+$/, "").slice(0, 200) || "Reference", image);
+      setPastes([]);
+      const response: Reply = await post(`/library-workspaces/${current.id}/messages`, { revision: current.revision, instruction, model });
+      setChat(response.chat); setInstruction("");
+      if (response.credits_remaining !== undefined) setBalance(response.credits_remaining);
+    });
+  };
+
+  const save = (asset: Asset, mode: "apply" | "copy") => void perform(mode === "apply" ? "Applying…" : "Saving a new copy…", async () => {
+    if (!chat) return;
+    const response: Reply = await post(`/library-workspaces/${chat.id}/assets/${asset.id}/save`, { revision: chat.revision, mode });
+    setChat(response.chat);
+    if (response.item) { publishSaved(asset.kind, response.item); setNotice("Saved. Existing projects are unchanged."); }
+  });
+
+  const images = (asset: Asset) => asset.kind === "style" ? (asset.draft.demo_image_urls as string[] | undefined) ?? [] : asset.draft.character_sheet_url ? [String(asset.draft.character_sheet_url)] : [];
+
+  return <aside aria-labelledby={headingId} onDragOver={(event) => { if (event.dataTransfer.types.length) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={drop}
+    className={`min-h-0 min-w-0 ${open === false ? "hidden" : open === null ? "hidden lg:block" : "block"}`}>
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden border-slate-200 bg-white dark:border-white/10 dark:bg-surface lg:border-l">
+      {dragging && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-brand-50/95 text-sm font-semibold text-brand-700 dark:bg-slate-950/95">Drop a style, character, or image</div>}
+      <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-white/10">
+        <div><h2 id={headingId} className="text-sm font-bold">AI Editor</h2><p className="truncate text-xs text-slate-500">{chat?.title ?? "One style and its characters"}</p></div>
+        <div className="flex gap-1">
+          <button type="button" className={SECONDARY} aria-label="Chat history" onClick={() => setShowHistory((value) => !value)}><History className="size-4" /></button>
+          <button type="button" className={SECONDARY} aria-label="New chat" onClick={() => { setChat(null); setPastes([]); setShowHistory(false); }}><Plus className="size-4" /></button>
+          <button type="button" className={SECONDARY} aria-label="Close AI editor" onClick={() => setOpen(false)}><X className="size-4" /></button>
+        </div>
+      </header>
+      {!userId ? <div className="grid flex-1 place-items-center p-6 text-center text-sm"><button type="button" className={PRIMARY} onClick={requireAuth}>Sign in to use the shared editor</button></div> : <>
+        <input ref={file} hidden type="file" accept="image/png,image/jpeg,image/webp,.json,.txt,application/json,text/plain" onChange={(event) => {
+          const picked = event.target.files?.[0]; event.target.value = "";
+          if (!picked || !requireAuth()) return;
+          if (picked.type.startsWith("image/")) addFiles([picked]);
+          else void perform("Attaching style file…", async () => { const current = await ensure(); setChat(await post(`/library-workspaces/${current.id}/attachments`, { revision: current.revision, kind: "style", source: "file", style: parseStyleTemplateImport(await picked.text()) })); });
+        }} />
+        <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto p-4">
+          {(!chat || showHistory) && <div className="mb-4 space-y-2">
+            <p className="text-xs leading-relaxed text-slate-500">Drag a style from Style Templates, then characters from Characters. This chat stays open while you switch pages. Paste reference images into the composer. A character sheet can be one person in several poses, or several different characters on one sheet.</p>
+            <h3 className="text-xs font-bold uppercase text-slate-500">Recent chats</h3>
+            {history.map((item) => <div key={item.id} className="flex gap-1"><button type="button" className={`${SECONDARY} min-w-0 flex-1 justify-between`} onClick={() => void perform("Opening chat…", async () => {
+              const path = `/library-workspaces/${item.id}`;
+              const opened: Chat = item.kind === "workspace" ? await authFetch(path).then((res) => res.json()) : await post(`${path}/resume`, {});
+              setChat(opened); setShowHistory(false);
+            })}><span className="truncate">{item.title}</span><ChevronRight className="size-3" /></button>
+              <button type="button" className={SECONDARY} aria-label={`Delete chat: ${item.title}`} onClick={() => setDeleteTarget(item)}><Trash2 className="size-3.5" /></button></div>)}
+            {moreHistory && <button type="button" className={SECONDARY} onClick={() => void loadHistory(historyPage + 1)}>Load older chats</button>}
+          </div>}
+          {chat && !showHistory && <>
+            <div className="mb-3 flex gap-2 overflow-x-auto pb-1">{chat.assets.map((asset) => <button type="button" key={asset.id} onClick={() => setActive(asset.id)} className={`shrink-0 rounded-xl border px-2 py-1 text-left text-xs ${asset.id === activeAsset?.id ? "border-brand-400 bg-brand-50 dark:bg-brand-500/10" : "border-slate-200 dark:border-white/10"}`}>
+              <span className="block font-bold uppercase">{asset.kind}</span><span className="block max-w-32 truncate">{String(asset.draft.name || "Untitled")}</span>{asset.dirty && <span className="text-amber-700">Unsaved</span>}
+            </button>)}{chat.references.map((ref) => <button type="button" key={ref.id} onClick={() => setZoom(ref.url)} className="relative size-14 shrink-0 overflow-hidden rounded-lg border"><Image src={ref.url} alt={ref.name} fill unoptimized className="object-cover" /></button>)}</div>
+            {activeAsset && <div className="mb-3 rounded-2xl border border-slate-200 p-3 text-xs dark:border-white/10">
+              <div className="mb-2 flex items-center gap-2"><Sparkles className="size-3.5" /><strong className="truncate">{String(activeAsset.draft.name || "Untitled draft")}</strong>
+                <button type="button" className={`${SECONDARY} ml-auto`} onClick={() => chat && void perform("Removing…", async () => setChat(await authFetch(`/library-workspaces/${chat.id}/assets/${activeAsset.id}?revision=${chat.revision}`, { method: "DELETE" }).then((res) => res.json())))}>Remove</button></div>
+              {Object.entries(FIELD_LABEL).filter(([key]) => activeAsset.draft[key]).map(([key, label]) => <p key={key} className="mt-1 whitespace-pre-wrap"><strong>{label}: </strong>{String(activeAsset.draft[key])}</p>)}
+              <div className="mt-2 grid grid-cols-2 gap-1">{images(activeAsset).map((url) => <button type="button" key={url} onClick={() => setZoom(url)} className="relative aspect-video overflow-hidden rounded-lg bg-slate-100"><Image src={url} alt="" fill unoptimized className="object-contain" /></button>)}</div>
+              {activeAsset.dirty && <div className="mt-2 flex flex-wrap gap-1"><button type="button" className={SECONDARY} disabled={locked} onClick={() => save(activeAsset, "copy")}>Save as new</button>{activeAsset.can_apply && <button type="button" className={SECONDARY} disabled={locked} onClick={() => save(activeAsset, "apply")}>Apply to original</button>}<button type="button" className={SECONDARY} disabled={locked} onClick={() => chat && void perform("Discarding…", async () => setChat(await post(`/library-workspaces/${chat.id}/assets/${activeAsset.id}/discard`, { revision: chat.revision })))}>Discard changes</button></div>}
+              <button type="button" className={`${SECONDARY} mt-2`} disabled={locked || (balance !== null && balance < (activeAsset.kind === "style" ? count : 1) * IMAGE_COST)} onClick={() => chat && void perform("Rendering…", async () => { const response: Reply = await post(`/library-workspaces/${chat.id}/assets/${activeAsset.id}/previews`, { revision: chat.revision, count: activeAsset.kind === "style" ? count : 1 }); setChat(response.chat); if (response.credits_remaining !== undefined) setBalance(response.credits_remaining); })}><ImagePlus className="size-3.5" />{activeAsset.kind === "style" ? `Render ${count} demo${count > 1 ? "s" : ""}` : "Render sheet"} · {(activeAsset.kind === "style" ? count : 1) * IMAGE_COST} credits</button>
+              {activeAsset.kind === "style" && <select aria-label="Demo count" className={`${INPUT} ml-2`} value={count} onChange={(event) => setCount(Number(event.target.value))}>{[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}</select>}
+            </div>}
+            <ol className="space-y-2">{chat.messages.map((message, index) => <li key={index} className={`rounded-2xl p-3 text-sm ${message.role === "user" ? "ml-6 bg-brand-50 dark:bg-brand-500/15" : "border border-slate-200 dark:border-white/10"}`}>
+              <p className="whitespace-pre-wrap">{message.content}</p>
+              {message.asset_changes?.map((group) => <details key={group.id} className="mt-2 text-xs"><summary>{group.name}: review changes</summary>{Object.entries(group.changes).map(([key, change]) => <p key={key} className="mt-1"><strong>{FIELD_LABEL[key] ?? key}: </strong>{change.before || "—"} → {change.after || "—"}</p>)}</details>)}
+            </li>)}</ol>
+          </>}
+          {pending && <p role="status" className="mt-3 flex items-center gap-2 text-xs text-slate-500"><Loader2 className="size-4 animate-spin" />{pending}</p>}
+        </div>
+        {(error || notice) && <p role={error ? "alert" : "status"} className={`px-4 text-xs ${error ? "text-red-700" : "text-emerald-700"}`}>{error || notice}</p>}
+        <footer className="border-t border-slate-200 p-3 dark:border-white/10">
+          {pastes.length > 0 && <div className="mb-2 flex gap-1">{pastes.map((image, index) => <span key={`${image.name}-${index}`} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] dark:bg-white/10">{image.name}</span>)}</div>}
+          <textarea aria-label="What should change?" value={instruction} onPaste={paste} onChange={(event) => setInstruction(event.target.value)} rows={2} maxLength={4000} placeholder="Paste a reference image, then describe the style and character changes…" className={`${INPUT} w-full resize-none`} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send(); } }} />
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <button type="button" className={SECONDARY} onClick={() => file.current?.click()}><Paperclip className="size-3.5" />Image or style file</button>
+            <select aria-label="AI model" className={INPUT} value={model} onChange={(event) => setModel(event.target.value as keyof typeof MODELS)}><option value="gpt-6-luna">Luna · 1 credit</option><option value="gpt-6.2-sol">Sol · 2 credits</option></select>
+            <button type="button" className={PRIMARY} disabled={locked || !instruction.trim()} onClick={send}><ArrowUp className="size-3.5" />Send · {MODELS[model].cost}</button>
+            <span className="ml-auto flex items-center gap-1 text-xs text-slate-500"><CreditCoinIcon className="size-3.5" />{balance ?? "Credits"}</span>
+          </div>
+        </footer>
+      </>}
+    </div>
+    {zoom && <ImageZoomPopUp isOpen onClose={() => setZoom("")} imageUrl={zoom} alt="Reference" />}
+    {deleteTarget && <ConformationMessagePopUp isOpen title="Delete this chat?" confirmText="Delete chat" isDestructive confirming={Boolean(pending)} onClose={() => setDeleteTarget(null)} onConfirm={() => { const id = deleteTarget.id; void perform("Deleting…", async () => { await authFetch(`/library-workspaces/${id}`, { method: "DELETE" }); if (chat?.id === id) setChat(null); setHistory((items) => items.filter((item) => item.id !== id)); setDeleteTarget(null); }); }} message="This deletes the conversation and its chat images. Saved library items and projects stay unchanged." />}
+  </aside>;
+}

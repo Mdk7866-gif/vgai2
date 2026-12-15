@@ -1,8 +1,11 @@
+import base64
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
 from app.cloudinary import delete_media, upload_image
+from app.routes.library_chats import _image_mime, _read_reference
 from app.schemas.character import Character, MAX_CHARACTER_DESCRIPTION_WORDS, character_description_within_word_limit
 from app.supabase import supabase
 
@@ -17,6 +20,17 @@ def _get_owned_character(character_id: str, user_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Character not found")
 
     return result.data[0]
+
+
+@router.get("/export/{character_id}")
+async def export_character(character_id: str, current_user: SupabaseUser = Depends(get_current_user)):
+    """Portable character file with the sheet embedded, so it survives deletion of the original."""
+    row = _get_owned_character(character_id, current_user.id)
+    data, mime = await _read_reference(row["character_sheet_url"])
+    if not _image_mime(data):
+        raise HTTPException(status_code=422, detail="This character sheet cannot be exported. Upload a PNG, JPEG, or WebP sheet first.")
+    return {"kind": "vgai2-character", "name": row["name"], "description": row["description"],
+            "character_sheet": {"mime": mime, "data": base64.b64encode(data).decode()}}
 
 
 @router.get("/", response_model=list[Character])

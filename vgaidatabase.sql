@@ -217,7 +217,7 @@ for each row execute function public.touch_library_asset();
 create table public.library_ai_chats (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.users (id) on delete cascade,
-  kind text not null check (kind in ('style', 'character')),
+  kind text not null constraint library_ai_chats_kind_check check (kind in ('style', 'character', 'workspace')),
   title text not null check (char_length(title) between 1 and 200),
   source_id uuid,
   source_updated_at timestamp,
@@ -230,6 +230,8 @@ create table public.library_ai_chats (
 
 create index library_ai_chats_user_kind_recent
   on public.library_ai_chats (user_id, kind, updated_at desc, id desc);
+create index library_ai_chats_user_recent
+  on public.library_ai_chats (user_id, updated_at desc, id desc);
 alter table public.library_ai_chats enable row level security;
 revoke all on public.library_ai_chats from public, anon, authenticated;
 grant select, insert, update, delete on public.library_ai_chats to service_role;
