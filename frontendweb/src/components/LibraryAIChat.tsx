@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { ArrowUp, ChevronRight, GripVertical, History, ImagePlus, Loader2, Paperclip, Plus, Sparkles, X } from "lucide-react";
+import { ArrowUp, ChevronRight, GripVertical, History, ImagePlus, Loader2, Paperclip, Plus, Sparkles, Trash2, X } from "lucide-react";
 import Image from "next/image";
+import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
@@ -55,6 +56,7 @@ const FIELD_LABEL: Record<string, string> = {
   youtube_thumbnail_image_prompt: "YouTube thumbnail prompt",
 };
 const SECONDARY = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10";
+const DELETE_BUTTON = `${SECONDARY} shrink-0 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/50 dark:hover:text-red-300`;
 const PRIMARY = "inline-flex items-center justify-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50";
 const INPUT = "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 dark:border-white/15 dark:bg-slate-900 dark:text-slate-100";
 const MUTE = "text-slate-500 dark:text-slate-400";
@@ -114,6 +116,7 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
   const [showHistory, setShowHistory] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ChatSummary | null>(null);
   const [model, setModel] = useState<keyof typeof MODELS>("gpt-6-luna");
   const [instruction, setInstruction] = useState("");
   const [count, setCount] = useState(1);
@@ -126,6 +129,8 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
   const [dragging, setDragging] = useState(false);
   const busy = useRef(false);
   const requestSeen = useRef(0);
+  const historyRequest = useRef(0);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -140,19 +145,21 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
   const unavailable = (cost: number) => balance !== null && balance < cost;
 
   const loadHistory = useCallback(async (page = 0, signal?: AbortSignal) => {
+    const requestId = ++historyRequest.current;
+    const isCurrent = () => !signal?.aborted && requestId === historyRequest.current;
     setLoadingHistory(true);
     setHistoryError("");
     try {
       const res = await authFetch(`${path}?page=${page}`, { signal });
       const data: { items: ChatSummary[]; has_more: boolean } = await res.json();
-      if (signal?.aborted) return;
+      if (!isCurrent()) return;
       setHistory((prev) => page === 0 ? data.items : [...prev, ...data.items.filter((item) => !prev.some(({ id }) => id === item.id))]);
       setHistoryPage(page);
       setMoreHistory(data.has_more);
     } catch (err) {
-      if (!signal?.aborted) setHistoryError(err instanceof Error ? err.message : "Couldn't load chats.");
+      if (isCurrent()) setHistoryError(err instanceof Error ? err.message : "Couldn't load chats.");
     } finally {
-      if (!signal?.aborted) setLoadingHistory(false);
+      if (isCurrent()) setLoadingHistory(false);
     }
   }, [path]);
 
@@ -307,6 +314,28 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
     }, chat.id);
   };
 
+  const confirmDelete = () => {
+    if (!deleteTarget || busy.current) return;
+    const id = deleteTarget.id;
+    void perform("Deleting chat and images…", async () => {
+      try {
+        await authFetch(`${path}/${id}`, { method: "DELETE" });
+        if (chat?.id === id) {
+          setChat(null);
+          setInstruction("");
+          setShowPreviews(false);
+          setZoom("");
+        }
+        setHistory((items) => items.filter((item) => item.id !== id));
+        setNotice("Chat deleted. Saved library items are unchanged.");
+        void loadHistory();
+        window.requestAnimationFrame(() => historyButton.current?.focus({ preventScroll: true }));
+      } finally {
+        setDeleteTarget(null);
+      }
+    });
+  };
+
   const send = () => {
     if (!instruction.trim() || unavailable(MODELS[model].cost)) return;
     run("messages", "Editing the draft…", { instruction, model });
@@ -349,7 +378,7 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
           </div>
           <div className="flex items-center gap-1">
             {userId && <>
-              <button type="button" aria-label="Chat history" aria-pressed={showHistory} title="Chat history" className={SECONDARY} disabled={Boolean(pending)} onClick={() => setShowHistory(!showHistory)}><History className="size-4" /></button>
+              <button ref={historyButton} type="button" aria-label="Chat history" aria-pressed={showHistory} title="Chat history" className={SECONDARY} disabled={Boolean(pending)} onClick={() => setShowHistory(!showHistory)}><History className="size-4" /></button>
               <button type="button" aria-label="New chat" title="New chat" className={SECONDARY} disabled={Boolean(pending)} onClick={() => {
                 setChat(null); setInstruction(""); setShowHistory(false); setShowPreviews(false); setSelected(""); setError(""); setNotice(""); setModel("gpt-6-luna");
               }}><Plus className="size-4" /></button>
@@ -396,11 +425,15 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
                     {!history.length && !historyError && !loadingHistory && <p className={`text-xs ${MUTE}`}>Your saved chats will appear here.</p>}
                     {historyError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{historyError} <button type="button" className="underline" onClick={() => void loadHistory()}>Retry</button></p>}
                     <ul className="space-y-1">
-                      {history.map((item) => <li key={item.id}>
-                        <button type="button" className={`${SECONDARY} w-full justify-between text-left`} disabled={Boolean(pending)} onClick={() => void perform("Opening chat…", async () => {
+                      {history.map((item) => <li key={item.id} className="flex gap-1.5">
+                        <button type="button" className={`${SECONDARY} min-w-0 flex-1 justify-between text-left`} disabled={Boolean(pending)} onClick={() => void perform("Opening chat…", async () => {
                           openChat(await authFetch(`${path}/${item.id}`).then((res) => res.json()));
                         })}>
                           <span className="min-w-0 truncate">{item.title}</span><time className={`ml-auto shrink-0 font-normal ${MUTE}`} dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleDateString()}</time><ChevronRight className="size-3 shrink-0" />
+                        </button>
+                        <button type="button" className={DELETE_BUTTON} aria-label={`Delete chat: ${item.title}`} title="Delete chat"
+                          disabled={Boolean(pending || (chat?.id === item.id && chat.busy))} onClick={() => setDeleteTarget(item)}>
+                          <Trash2 className="size-3.5" aria-hidden="true" />
                         </button>
                       </li>)}
                     </ul>
@@ -411,7 +444,14 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
               {draft && !showHistory && (
                 <>
                   <div className="mb-3 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-white/10 dark:bg-slate-950/40">
-                    <div className="flex items-center gap-2"><Paperclip className={`size-3.5 shrink-0 ${MUTE}`} /><p className="min-w-0 truncate text-sm font-semibold" title={draft.name}>{draft.name}</p><span className="ml-auto rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold uppercase text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">Draft</span></div>
+                    <div className="flex items-center gap-2">
+                      <Paperclip className={`size-3.5 shrink-0 ${MUTE}`} />
+                      <p className="min-w-0 truncate text-sm font-semibold" title={draft.name}>{draft.name}</p>
+                      <span className="ml-auto rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold uppercase text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">Draft</span>
+                      <button type="button" className={DELETE_BUTTON} aria-label="Delete this chat" title="Delete chat" disabled={locked} onClick={() => setDeleteTarget(chat)}>
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                     <details className={`text-xs ${MUTE}`}>
                       <summary className="cursor-pointer font-semibold">View current {isStyle ? "template" : "character brief"}</summary>
                       {Object.entries(FIELD_LABEL).filter(([key]) => key !== "name" && key !== "video_aspect_ratio" && draft[key as keyof Draft]).map(([key, label]) => (
@@ -508,6 +548,9 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
         )}
       </div>
       {zoom && <ImageZoomPopUp isOpen onClose={() => setZoom("")} imageUrl={zoom} alt="Draft preview" />}
+      {userId && deleteTarget && <ConformationMessagePopUp isOpen title="Delete this chat?" confirmText="Delete chat" isDestructive
+        message={`This permanently deletes “${deleteTarget.title}”, its conversation and its chat images. Saved library items and existing projects will not change.`}
+        confirming={Boolean(pending)} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} />}
     </aside>
   );
 }

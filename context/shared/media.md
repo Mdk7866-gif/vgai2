@@ -13,6 +13,7 @@ Both `backend/app/cloudinary.py` modules use the same `CLOUDINARY_FOLDER_NAME` r
 
 - Customer `copy_image_from_url` makes a **real copy** for catalog → library and character library → project. Copying a URL string doesn't protect downstream assets. A pasted external preview is not an owned upload.
 - Retain `_owns_*` guards for shared, external or legacy paths. Use the correct image/video resource type. Delete only the intended superseded asset after a generated replacement is safely saved. If the generation token no longer matches, delete the new orphan, not the current asset. `delete_media` is best effort; storage and Postgres are not a single transaction.
+- Deleting an AI chat takes its edit/render/save lease, then deletes images by the exact owner/chat public-ID prefix, including earlier renders and unreferenced uploads. It removes the conversation row only after Cloudinary cleanup succeeds. If cleanup fails, retrying can remove any remaining images; CDN copies may still be cached temporarily. The prefix never reaches the library or project copies.
 - Re-splitting removes old scene media and the thumbnail, not project characters. Project deletion uses `delete_project_media` scoped to the user's project prefix, never the entire user folder. Contact deletion checks `_owns_screenshot`.
 
 **Verify with fake URLs and mocked storage:** delete or replace a catalog source, then the library source. Existing project copies must remain. Include wrong-owner paths and provider failure cases.

@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from cloudinary import api as cloudinary_api  # type: ignore[import-untyped]
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -154,10 +155,11 @@ def _public(chat: dict) -> dict:
     }
 
 
-def _claim(user_id: str, kind: Kind, chat_id: str, revision: int, *, events: int = 0) -> dict:
+def _claim(user_id: str, kind: Kind, chat_id: str, revision: int | None, *, events: int = 0) -> dict:
     chat = _get_chat(user_id, kind, chat_id)
-    if _busy(chat) or chat["revision"] != revision:
+    if _busy(chat) or (revision is not None and chat["revision"] != revision):
         raise HTTPException(status_code=409, detail="This chat is busy or has changed. Reload it before trying again.")
+    revision = chat["revision"]
     if len(chat["messages"]) + events > MAX_EVENTS:
         raise HTTPException(status_code=409, detail="This chat is full. Save your draft and start a new chat to continue editing.")
     # Compare-and-set across browser tabs and server workers. A dead worker's
@@ -219,6 +221,28 @@ async def _copy(url: str, folder: str) -> str:
 async def _clean(urls: list[str]) -> None:
     for url in urls:
         await delete_media(url, resource_type="image")
+
+
+def _delete_chat_images(user_id: str, chat_id: str) -> None:
+    if not all((settings.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, settings.CLOUDINARY_API_KEY, settings.CLOUDINARY_API_SECRET)):
+        raise RuntimeError("Cloudinary is not configured.")
+    root = settings.CLOUDINARY_FOLDER_NAME or "vgAI"
+    # The trailing slash bounds the prefix to this chat, including old uploads
+    # no longer referenced by its draft or transcript. Never use supplied URLs.
+    prefix = f"{root}/{_chat_folder(user_id, chat_id)}/"
+    cursor = None
+    while True:
+        result = cloudinary_api.delete_resources_by_prefix(
+            prefix, resource_type="image", next_cursor=cursor, timeout=15,
+        )
+        if any(status not in {"deleted", "not_found", "not found"} for status in result["deleted"].values()):
+            raise RuntimeError("Cloudinary did not delete all chat images.")
+        if not result.get("partial"):
+            return
+        next_cursor = result.get("next_cursor")
+        if not next_cursor or next_cursor == cursor:
+            raise RuntimeError("Cloudinary did not complete chat image deletion.")
+        cursor = next_cursor
 
 
 def _style_draft(row: dict) -> dict:
@@ -313,6 +337,30 @@ async def start_chat(kind: Kind, payload: StartChat, user: SupabaseUser = Depend
 @router.get("/{kind}/{chat_id}")
 async def get_chat(kind: Kind, chat_id: UUID, user: SupabaseUser = Depends(get_current_user)):
     return _public(_get_chat(user.id, kind, str(chat_id)))
+
+
+@router.delete("/{kind}/{chat_id}", status_code=204)
+async def delete_chat(kind: Kind, chat_id: UUID, user: SupabaseUser = Depends(get_current_user)) -> Response:
+    identifier = str(chat_id)
+    # Acquire the same lease as edit/render/save before removing any media.
+    chat = _claim(user.id, kind, identifier, None)
+    try:
+        try:
+            await run_in_threadpool(_delete_chat_images, user.id, identifier)
+        except Exception as exc:
+            logger.exception("Could not remove library chat images")
+            raise HTTPException(status_code=502, detail="Could not remove all chat images. Please try deleting this chat again.") from exc
+        deleted = (
+            supabase.table("library_ai_chats").delete()
+            .eq("user_id", user.id).eq("kind", kind).eq("id", identifier)
+            .eq("revision", chat["revision"]).execute().data
+        )
+        if not deleted:
+            raise HTTPException(status_code=409, detail="This chat changed before it could be deleted. Please try again.")
+    except (Exception, asyncio.CancelledError):
+        _release(chat)
+        raise
+    return Response(status_code=204)
 
 
 def _word_limit(text: str, limit: int) -> str:
