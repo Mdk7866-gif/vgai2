@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
 import Footer from "./Footer";
 
 export const MainLayout = ({ children }: { children: React.ReactNode }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const pathname = usePathname();
+  const isLibrary = pathname === "/style_templates" || pathname === "/characters";
 
   const sidebarRef = useRef<HTMLDivElement>(null);
 
@@ -63,10 +66,10 @@ export const MainLayout = ({ children }: { children: React.ReactNode }) => {
       <div inert={isMobileMenuOpen} className="flex-1 flex flex-col min-w-0 h-full">
         <Navbar mobileMenuOpen={isMobileMenuOpen} onMenuClick={() => setIsMobileMenuOpen(true)} />
         
-        <main id="main-content" tabIndex={-1} className="relative flex-1 min-w-0 overflow-x-hidden overflow-y-auto px-4 py-5 md:px-8 md:py-7">
-          <div className="mx-auto h-full w-full min-w-0 max-w-7xl 2xl:max-w-[100rem]">
-            {children}
-          </div>
+        <main id="main-content" tabIndex={-1} className={`relative min-h-0 min-w-0 flex-1 ${isLibrary ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto px-4 py-5 md:px-8 md:py-7"}`}>
+          {isLibrary ? children : (
+            <div className="mx-auto h-full w-full min-w-0 max-w-7xl 2xl:max-w-[100rem]">{children}</div>
+          )}
         </main>
 
         <Footer />

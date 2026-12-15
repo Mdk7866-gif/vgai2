@@ -6,6 +6,7 @@ import { LifeBuoy, ImagePlus, X, Loader2, CheckCircle2, Send } from "lucide-reac
 import { useAuth } from "@/context/AuthContext";
 import { authFetch } from "@/lib/api";
 import AlertMessagePopUp from "@/components/AlertMessagePopUp";
+import { FOUNDER } from "@/lib/site";
 
 // Mirrors the backend's own limits (app/routes/contact/crud.py), which in turn
 // mirror the column widths in migration/001_contact_submissions.sql.
@@ -136,7 +137,9 @@ export default function ContactPage() {
         </div>
         <p className="mt-3 text-slate-500 dark:text-slate-400 text-[15px] leading-relaxed">
           Run into a problem, or need a hand with something? Tell us what happened and we&apos;ll
-          get back to you. A screenshot helps a lot, but it&apos;s optional.
+          get back to you. A screenshot helps a lot, but it&apos;s optional. For a direct message, founder {FOUNDER.name} can be reached at{" "}
+          <a className="font-medium text-brand-700 hover:underline dark:text-brand-300" href={`mailto:${FOUNDER.email}`}>{FOUNDER.email}</a> or{" "}
+          <a className="font-medium text-brand-700 hover:underline dark:text-brand-300" href={`tel:${FOUNDER.telephone}`}>{FOUNDER.telephoneDisplay}</a>.
         </p>
       </div>
 

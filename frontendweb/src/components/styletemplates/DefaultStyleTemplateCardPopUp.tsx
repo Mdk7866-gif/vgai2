@@ -12,6 +12,7 @@ interface DefaultStyleTemplateCardPopUpProps {
   onClose: () => void;
   defaults: DefaultStyleTemplate[];
   onImport: (template: DefaultStyleTemplate) => void;
+  onChat?: (template: DefaultStyleTemplate) => void;
   importingSlug: string | null;
   importedSlugs: string[];
 }
@@ -43,6 +44,7 @@ export const DefaultStyleTemplateCardPopUp = ({
   onClose,
   defaults,
   onImport,
+  onChat,
   importingSlug,
   importedSlugs,
 }: DefaultStyleTemplateCardPopUpProps) => {
@@ -294,6 +296,10 @@ export const DefaultStyleTemplateCardPopUp = ({
                             </>
                           )}
                         </button>
+                        {onChat && <button type="button" disabled={importing} onClick={() => onChat(template)}
+                          className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50 disabled:opacity-50 dark:text-brand-300 dark:hover:bg-brand-500/10">
+                          <Sparkles className="size-3.5" /> Edit with AI
+                        </button>}
                       </div>
                     </div>
                   );

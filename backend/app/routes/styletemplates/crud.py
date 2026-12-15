@@ -1,10 +1,16 @@
+import asyncio
 import base64
+from typing import cast
+from urllib.parse import urlsplit
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from openai import APITimeoutError, omit
 from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
 from app.cloudinary import delete_media, upload_image, upload_image_bytes
+from app.config import settings
 from app.credits import refund_misc_credits, reserve_misc_credits
 from app.openai_client import OPENAI_IMAGE_BASE_MODEL, openai_client
 from app.schemas.styletemplate import (
@@ -72,7 +78,7 @@ def _moderation_blocked(error: Exception) -> bool:
     return "moderation_blocked" in str(error)
 
 
-async def _generate_demo_image_bytes(prompt: str, aspect_ratio: str) -> bytes:
+async def _generate_demo_image_bytes(prompt: str, aspect_ratio: str, *, retry_moderation: bool = True) -> bytes:
     """Calls the Base image model, retrying once with a stricter, more conservative
     prompt if the first attempt is blocked by output moderation -- a style
     described with dark/intense language (horror, noir, war, true-crime)
@@ -82,12 +88,22 @@ async def _generate_demo_image_bytes(prompt: str, aspect_ratio: str) -> bytes:
     point it's actionable feedback for the user, not a server-side failure.
     """
 
+    if openai_client is None:
+        raise HTTPException(status_code=503, detail="Image generation is not configured.")
+    # A batch already has up to four concurrent renders. Do not silently
+    # resubmit an individual render after a timeout or rate limit. JPEG keeps
+    # the demo payload smaller on both the provider and upload legs.
+    batch = not retry_moderation
+    client = openai_client.with_options(timeout=150, max_retries=0) if batch else openai_client
+
     async def _call(p: str) -> bytes:
-        result = await openai_client.images.generate(  # type: ignore[union-attr]
+        result = await client.images.generate(
             model=OPENAI_IMAGE_BASE_MODEL,
             prompt=p,
             size=DEMO_IMAGE_SIZES[aspect_ratio],
             quality="low",
+            output_format="jpeg" if batch else omit,
+            output_compression=85 if batch else omit,
         )
         if not result.data or not result.data[0].b64_json:
             raise HTTPException(status_code=502, detail="Image generation returned no image.")
@@ -97,9 +113,13 @@ async def _generate_demo_image_bytes(prompt: str, aspect_ratio: str) -> bytes:
         return await _call(prompt)
     except HTTPException:
         raise
+    except APITimeoutError as exc:
+        raise HTTPException(status_code=504, detail="The image provider took too long. Please try again.") from exc
     except Exception as e:
         if not _moderation_blocked(e):
-            raise HTTPException(status_code=502, detail=f"Failed to generate demo image: {e}")
+            raise HTTPException(status_code=502, detail="Image generation failed. Please try again.") from e
+        if not retry_moderation:
+            raise HTTPException(status_code=422, detail="This demo was blocked by the image provider. Review the style prompt and try again.") from e
 
         safer_prompt = (
             f"{prompt}\n\nThe previous attempt was blocked by an automatic image safety filter. "
@@ -126,10 +146,10 @@ async def _generate_demo_image_bytes(prompt: str, aspect_ratio: str) -> bytes:
 
 
 def _get_owned_template(template_id: str, user_id: str) -> dict:
-    result = supabase.table("style_templates").select("*").eq("id", template_id).execute()
-    if not result.data or result.data[0]["user_id"] != user_id:
+    result = supabase.table("style_templates").select("*").eq("id", template_id).eq("user_id", user_id).execute()
+    if not result.data:
         raise HTTPException(status_code=404, detail="Style template not found")
-    return result.data[0]
+    return cast(dict, result.data[0])
 
 
 def _owns_demo_image(url: str | None, user_id: str) -> bool:
@@ -149,7 +169,46 @@ def _owns_demo_image(url: str | None, user_id: str) -> bool:
     reintroduce one). Deleting either would blank an image outside this user's
     ownership -- the same trap project_characters had.
     """
-    return bool(url) and f"/{user_id}/{DEMO_IMAGE_FOLDER}/" in (url or "")
+    if not url:
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    root = settings.CLOUDINARY_FOLDER_NAME or "vgAI"
+    prefix = f"/{settings.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/image/upload/"
+    path = parsed.path.removeprefix(prefix).split("/")
+    if path[0].startswith("v") and path[0][1:].isdigit():
+        path = path[1:]
+    return (
+        parsed.scheme == "https" and parsed.netloc == "res.cloudinary.com"
+        and parsed.path.startswith(prefix) and len(path) == 4
+        and path[:3] == [root, str(user_id), DEMO_IMAGE_FOLDER]
+    )
+
+
+def demo_gallery(row: dict) -> list[str]:
+    return row.get("demo_image_urls") or ([row["demo_image_url"]] if row.get("demo_image_url") else [])
+
+
+async def cleanup_removed_demos(existing: dict, current: dict, user_id: str) -> None:
+    for url in set(demo_gallery(existing)) - set(demo_gallery(current)):
+        if not _owns_demo_image(url, user_id):
+            continue
+        # Legacy imports or pasted links can reference an image from another row.
+        linked = supabase.table("style_templates").select("id").contains("demo_image_urls", [url]).limit(1).execute()
+        if not linked.data:
+            await delete_media(url, resource_type="image")
+
+
+def style_write_fields(payload: StyleTemplateCreate) -> dict:
+    fields = payload.model_dump()
+    if payload.demo_image_urls is None:
+        fields.pop("demo_image_urls")
+    else:
+        gallery = list(dict.fromkeys(filter(None, payload.demo_image_urls)))
+        fields.update(demo_image_urls=gallery, demo_image_url=gallery[0] if gallery else None)
+    return fields
 
 
 def _clear_existing_default(user_id: str, exclude_id: str | None = None) -> None:
@@ -185,7 +244,7 @@ async def create_style_template(
 ):
     if payload.is_default:
         _clear_existing_default(current_user.id)
-    new_template = {**payload.model_dump(), "user_id": current_user.id}
+    new_template = {**style_write_fields(payload), "user_id": current_user.id}
     created = supabase.table("style_templates").insert(new_template).execute()
     return created.data[0]
 
@@ -213,54 +272,71 @@ async def upload_demo_image(
     return {"url": url}
 
 
+DEMO_DIRECTIONS = (
+    "Establishing wide shot: a setting or world central to the niche, with strong scale and depth. The setting is the subject.",
+    "Intimate close-up: a single niche-relevant character, creature, or meaningful object, foregrounded against a simple background. Do not use the establishing location.",
+    "Medium action shot: an interaction or activity common to this niche, with a new cast or subject in a different environment and a bold diagonal composition.",
+    "Overhead or highly graphic composition: a different setting and focal subject, using a quiet moment or a visual metaphor native to this niche.",
+)
+
+
+async def generate_demo_gallery(payload: GenerateDemoImageRequest, folder: str) -> list[str]:
+    """Generate distinct scenes, never variations or edits of the same image.
+
+    The caller owns the reservation and any cleanup after a persistence error.
+    A partial provider/upload failure cleans up successful siblings here.
+    """
+    prompt = _build_demo_image_prompt(payload.image_prompt, payload.best_for)
+    context = f"Template: {payload.name}\nTemplate brief: {payload.description}"
+
+    async def generate(direction: str) -> str:
+        image = await _generate_demo_image_bytes(
+            f"{prompt}\n\n{context}\nGenerate one standalone scene, not a contact sheet. "
+            f"Infer the actual genre and audience from the template; choose subjects appropriate to that niche. "
+            f"Preserve the rendering style, palette, and mood, not a particular example subject. {direction}",
+            payload.aspect_ratio, retry_moderation=False,
+        )
+        return await run_in_threadpool(upload_image_bytes, image, folder, "demo")
+
+    # Start every render immediately, with no text model call or dependency on
+    # a previous image. Upload each result as soon as that render finishes.
+    # gather preserves the intended cover order, not the completion order.
+    results = await asyncio.gather(
+        *(generate(direction) for direction in DEMO_DIRECTIONS[:payload.count]),
+        return_exceptions=True,
+    )
+    urls = [result for result in results if isinstance(result, str)]
+    if len(urls) != payload.count:
+        for url in urls:
+            await delete_media(url, resource_type="image")
+        for status in (422, 504):
+            failure = next((result for result in results if isinstance(result, HTTPException) and result.status_code == status), None)
+            if failure:
+                raise failure
+        raise HTTPException(status_code=502, detail="Could not finish the demo gallery. Please try again.")
+    return urls
+
+
 @router.post("/generate_demo_image", response_model=GenerateDemoImageResponse)
 async def generate_demo_image(
     payload: GenerateDemoImageRequest,
     current_user: SupabaseUser = Depends(get_current_user),
 ):
-    """Generates and uploads a demo/preview image for the Demo Image field --
-    an alternative to pasting/uploading one by hand, triggered from the same
-    Add/Edit Style Template popup rather than the separate "Generate Style
-    Template" AI-draft flow (generatetemplate.py), since it fills one field
-    on the plain create/update form rather than drafting a whole template.
-
-    Uploads straight to Cloudinary and returns a real URL, the same shape
-    upload_demo_image above already returns -- there's no accept/reject step
-    because the result only fills the form field a manual upload would, and
-    the user still reviews (and can replace) it before saving the template.
-    Orphan risk on an abandoned form is accepted, same as upload_demo_image.
-    """
+    """Fill the editor's gallery with 1–4 draft previews; save is separate."""
     if openai_client is None:
-        raise HTTPException(status_code=500, detail="OpenAI is not configured on the backend.")
-
+        raise HTTPException(status_code=503, detail="Image generation is not configured.")
     if not payload.image_prompt.strip():
-        raise HTTPException(status_code=422, detail="Image prompt is required to generate a demo image.")
+        raise HTTPException(status_code=422, detail="Image prompt is required to generate demo images.")
 
-    prompt = _build_demo_image_prompt(payload.image_prompt, payload.best_for)
-
-    # Reserved before the OpenAI call, refunded only if it (or the upload)
-    # fails — see app/credits.py for why spend happens up front.
-    new_balance = reserve_misc_credits(
-        current_user.id, GENERATE_DEMO_IMAGE_CREDIT_COST, "generating a style template demo image"
-    )
+    cost = payload.count * GENERATE_DEMO_IMAGE_CREDIT_COST
+    balance = reserve_misc_credits(current_user.id, cost, "generating style template demos")
     try:
-        image_bytes = await _generate_demo_image_bytes(prompt, payload.aspect_ratio)
-        url = upload_image_bytes(
-            image_bytes,
-            folder=f"{current_user.id}/{DEMO_IMAGE_FOLDER}",
-            public_id_prefix="demo",
-        )
-    except HTTPException:
-        new_balance = refund_misc_credits(current_user.id, GENERATE_DEMO_IMAGE_CREDIT_COST)
+        urls = await generate_demo_gallery(payload, f"{current_user.id}/{DEMO_IMAGE_FOLDER}")
+    except Exception:
+        refund_misc_credits(current_user.id, cost)
         raise
-    except Exception as e:
-        new_balance = refund_misc_credits(current_user.id, GENERATE_DEMO_IMAGE_CREDIT_COST)
-        raise HTTPException(status_code=502, detail=f"Failed to generate demo image: {e}")
-
     return GenerateDemoImageResponse(
-        demo_image_url=url,
-        credits_spent=GENERATE_DEMO_IMAGE_CREDIT_COST,
-        credits_remaining=new_balance,
+        demo_image_url=urls[0], demo_image_urls=urls, credits_spent=cost, credits_remaining=balance,
     )
 
 
@@ -275,20 +351,16 @@ async def update_style_template(
         _clear_existing_default(current_user.id, exclude_id=styletemplate_id)
     updated = (
         supabase.table("style_templates")
-        .update(payload.model_dump())
-        .eq("id", styletemplate_id)
+        .update(style_write_fields(payload))
+        .eq("id", styletemplate_id).eq("user_id", current_user.id)
         .execute()
     )
 
-    # Drop the superseded demo image only once the row already points at the new
-    # one, so a failed update never leaves the row referencing a deleted asset.
-    previous_demo_url = existing.get("demo_image_url")
-    if previous_demo_url != payload.demo_image_url and _owns_demo_image(
-        previous_demo_url, current_user.id
-    ):
-        await delete_media(previous_demo_url, resource_type="image")
-
-    return updated.data[0]
+    if not updated.data:
+        raise HTTPException(status_code=404, detail="Style template not found")
+    item = cast(dict, updated.data[0])
+    await cleanup_removed_demos(existing, item, current_user.id)
+    return item
 
 
 @router.delete("/delete/{styletemplate_id}")
@@ -297,7 +369,6 @@ async def delete_style_template(
     current_user: SupabaseUser = Depends(get_current_user),
 ):
     existing = _get_owned_template(styletemplate_id, current_user.id)
-    supabase.table("style_templates").delete().eq("id", styletemplate_id).execute()
-    if _owns_demo_image(existing.get("demo_image_url"), current_user.id):
-        await delete_media(existing["demo_image_url"], resource_type="image")
+    supabase.table("style_templates").delete().eq("id", styletemplate_id).eq("user_id", current_user.id).execute()
+    await cleanup_removed_demos(existing, {}, current_user.id)
     return {"success": True}

@@ -15,8 +15,8 @@ The style prompt must describe **how the scene should look**, not one fixed scen
 | Form label | Suggested data key | What to provide |
 |---|---|---|
 | Name | `name` | A short, recognizable template name. |
-| Image Prompt | `image_prompt` | The reusable visual instructions used to generate each scene image. Maximum 500 words. |
-| Animation Prompt | `animation_prompt` | Motion instructions for animating the generated scene image. Maximum 300 words. |
+| Image Prompt | `image_prompt` | The reusable visual instructions used to generate each scene image. Maximum 800 words. |
+| Animation Prompt | `animation_prompt` | Motion instructions for animating the generated scene image. Maximum 500 words. |
 | Aspect Ratio | `image_aspect_ratio`, `video_aspect_ratio` | Choose `16:9` for long-form YouTube videos or `9:16` for Reels/Shorts. The picker normally sets both values. |
 | Mark as default style template | `is_default` | Optional toggle. Use it only when this should be the user's normal default. |
 
@@ -26,7 +26,7 @@ The style prompt must describe **how the scene should look**, not one fixed scen
 |---|---|---|
 | Description | `description` | Scene-splitting instructions, including the desired look and optional opening and later pacing ranges. These override density targets, not whole-sentence boundaries. Maximum 150 words. |
 | Best For | `best_for` | Optional comma-separated topics or use cases. Example: `Hindi psychology, history, self-improvement, strategy`. |
-| Demo Image | `demo_image_url` / uploaded image | Optional preview image. It can be a URL, an uploaded sample, or an image generated from the Image Prompt. Never include a watermark or another channel's logo. |
+| Demo gallery | `demo_image_urls` | Optional, up to four distinct sample scenes. `demo_image_url` remains the cover. Never include a watermark or another channel's logo. |
 | Scene Density | `scene_density` | Controls how densely the script is represented by scenes. `Small` is useful when you want frequent, focused visuals; choose the available option that matches the desired pacing. |
 | YouTube Title/Description/Tags Prompt | `youtube_title_description_tags_prompt` | Optional instructions for generating YouTube metadata. Maximum 150 words. |
 | YouTube Thumbnail Prompt | `youtube_thumbnail_image_prompt` | Optional instructions for generating a thumbnail image. Maximum 150 words. |

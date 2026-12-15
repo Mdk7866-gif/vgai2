@@ -148,6 +148,8 @@ create table style_templates (
   -- a large library is scannable visually rather than by prompt text.
   best_for text,
   demo_image_url text,
+  demo_image_urls text[] not null default '{}' constraint style_templates_demo_gallery_limit
+    check (cardinality(demo_image_urls) <= 4),
 
   created_at timestamp not null default now(),
   updated_at timestamp not null default now()
@@ -175,6 +177,62 @@ create table characters (
   created_at timestamp not null default now(),
   updated_at timestamp not null default now()
 );
+
+-- Keep the legacy cover compatible with ordered personal preview galleries.
+create or replace function public.sync_personal_style_gallery()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.demo_image_urls is not distinct from old.demo_image_urls
+       and new.demo_image_url is distinct from old.demo_image_url then
+      new.demo_image_urls := array_remove(new.demo_image_urls, old.demo_image_url);
+      if nullif(new.demo_image_url, '') is not null then
+        new.demo_image_urls := array_prepend(new.demo_image_url, array_remove(new.demo_image_urls, new.demo_image_url));
+      end if;
+    end if;
+  elsif cardinality(new.demo_image_urls) = 0 and nullif(new.demo_image_url, '') is not null then
+    new.demo_image_urls := array[new.demo_image_url];
+  end if;
+  new.demo_image_url := new.demo_image_urls[1];
+  return new;
+end;
+$$;
+
+create trigger sync_personal_style_gallery before insert or update on public.style_templates
+for each row execute function public.sync_personal_style_gallery();
+
+create or replace function public.touch_library_asset()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := timezone('UTC', clock_timestamp());
+  return new;
+end;
+$$;
+
+create trigger touch_library_asset before update on public.style_templates
+for each row execute function public.touch_library_asset();
+create trigger touch_library_asset before update on public.characters
+for each row execute function public.touch_library_asset();
+
+create table public.library_ai_chats (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users (id) on delete cascade,
+  kind text not null check (kind in ('style', 'character')),
+  title text not null check (char_length(title) between 1 and 200),
+  source_id uuid,
+  source_updated_at timestamp,
+  draft jsonb not null check (jsonb_typeof(draft) = 'object'),
+  messages jsonb not null default '[]' check (jsonb_typeof(messages) = 'array'),
+  revision integer not null default 0 check (revision >= 0),
+  busy_until timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+create index library_ai_chats_user_kind_recent
+  on public.library_ai_chats (user_id, kind, updated_at desc, id desc);
+alter table public.library_ai_chats enable row level security;
+revoke all on public.library_ai_chats from public, anon, authenticated;
+grant select, insert, update, delete on public.library_ai_chats to service_role;
 
 create table script_templates (
   id uuid primary key default gen_random_uuid(),

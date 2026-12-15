@@ -10,11 +10,7 @@ import type { SceneDensity, StyleTemplate } from "@/types/styletemplate";
 import Toggle from "@/components/Toggle";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 
-// Flat cost of one "Generate" demo-image attempt — MUST stay numerically in
-// sync with GENERATE_DEMO_IMAGE_CREDIT_COST in
-// backend/app/routes/styletemplates/generatetemplate.py; nothing enforces
-// this automatically (same caveat as every other generate-flow cost constant
-// in this app).
+// Per-image price; mirrors backend/app/routes/styletemplates/crud.py.
 const GENERATE_DEMO_IMAGE_CREDIT_COST = 4;
 
 export interface StyleTemplateFormValues {
@@ -29,6 +25,7 @@ export interface StyleTemplateFormValues {
   videoAspectRatio: string;
   bestFor: string;
   demoImageUrl: string;
+  demoImageUrls: string[];
   isDefault: boolean;
 }
 
@@ -55,8 +52,8 @@ const ASPECT_RATIO_OPTIONS = [
 ] as const;
 const SCENE_DENSITIES: SceneDensity[] = ["small", "medium", "high"];
 
-const IMAGE_PROMPT_MAX_WORDS = 500;
-const ANIMATION_PROMPT_MAX_WORDS = 300;
+const IMAGE_PROMPT_MAX_WORDS = 800;
+const ANIMATION_PROMPT_MAX_WORDS = 500;
 const DESCRIPTION_MAX_WORDS = 150;
 const YOUTUBE_PROMPT_MAX_WORDS = 150;
 
@@ -120,7 +117,10 @@ export const EditStyleTemplateCardPopUp = ({
   // The demo image uploads immediately on pick (POST /styletemplates/upload_demo_image)
   // rather than riding along with the form, so create/update stay pure JSON —
   // this holds the URL that call returns, which is what gets submitted.
-  const [demoImageUrl, setDemoImageUrl] = useState(template?.demo_image_url ?? "");
+  const [demoImageUrls, setDemoImageUrls] = useState(() => template?.demo_image_urls?.length
+    ? template.demo_image_urls : template?.demo_image_url ? [template.demo_image_url] : []);
+  const [demoCount, setDemoCount] = useState(1);
+  const demoCost = demoCount * GENERATE_DEMO_IMAGE_CREDIT_COST;
   const [uploadingDemoImage, setUploadingDemoImage] = useState(false);
   const [generatingDemoImage, setGeneratingDemoImage] = useState(false);
   const demoImageInputRef = useRef<HTMLInputElement>(null);
@@ -149,14 +149,14 @@ export const EditStyleTemplateCardPopUp = ({
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) onClose();
+      if (e.key === "Escape" && !submitting && !uploadingDemoImage && !generatingDemoImage) onClose();
     };
     if (isOpen) window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isOpen, onClose, submitting]);
+  }, [isOpen, onClose, submitting, uploadingDemoImage, generatingDemoImage]);
 
   const handleDemoImageChange = async (file: File | null) => {
-    if (!file) return;
+    if (!file || demoImageUrls.length >= 4 || uploadingDemoImage || generatingDemoImage) return;
     setUploadingDemoImage(true);
     setError(null);
     try {
@@ -164,7 +164,7 @@ export const EditStyleTemplateCardPopUp = ({
       body.append("demo_image", file);
       const res = await authFetch("/styletemplates/upload_demo_image", { method: "POST", body });
       const { url } = await res.json();
-      setDemoImageUrl(url);
+      setDemoImageUrls((current) => [...current, url]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to upload demo image.");
     } finally {
@@ -179,21 +179,15 @@ export const EditStyleTemplateCardPopUp = ({
       setError("Image prompt is required before generating a demo image.");
       return;
     }
+    if (generatingDemoImage || uploadingDemoImage || imagePromptOverLimit) return;
     setError(null);
-
-    // The shared balance can go stale while this popup sits open (spent
-    // elsewhere in another tab) — same pre-submit staleness check every other
-    // Generate flow in the app does before spending.
-    const freshBalance = await refreshBalance();
-    if (freshBalance !== null && freshBalance < GENERATE_DEMO_IMAGE_CREDIT_COST) {
-      setError(
-        `Not enough credits — generating a demo image costs ${GENERATE_DEMO_IMAGE_CREDIT_COST} credits, you have ${freshBalance}.`
-      );
-      return;
-    }
-
     setGeneratingDemoImage(true);
     try {
+      const freshBalance = await refreshBalance();
+      if (freshBalance !== null && freshBalance < demoCost) {
+        setError(`This batch costs ${demoCost} credits. You have ${freshBalance}.`);
+        return;
+      }
       const res = await authFetch("/styletemplates/generate_demo_image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -201,14 +195,17 @@ export const EditStyleTemplateCardPopUp = ({
           image_prompt: imagePrompt.trim(),
           best_for: bestFor.trim() || null,
           aspect_ratio: aspectRatio,
+          name: name.trim(),
+          description: description.trim(),
+          count: demoCount,
         }),
       });
-      const data: { demo_image_url: string; credits_spent: number; credits_remaining: number } =
-        await res.json();
-      setDemoImageUrl(data.demo_image_url);
+      const data: { demo_image_urls: string[]; credits_remaining: number } = await res.json();
+      setDemoImageUrls(data.demo_image_urls);
       setBalance(data.credits_remaining);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to generate demo image.");
+      setError(err instanceof Error ? err.message : "Failed to generate demo images.");
+      void refreshBalance();
     } finally {
       setGeneratingDemoImage(false);
     }
@@ -216,6 +213,7 @@ export const EditStyleTemplateCardPopUp = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingDemoImage || generatingDemoImage || submitting) return;
     if (!name.trim() || !imagePrompt.trim() || !animationPrompt.trim()) {
       setError("Name, image prompt, and animation prompt are required.");
       return;
@@ -239,7 +237,8 @@ export const EditStyleTemplateCardPopUp = ({
         imageAspectRatio: aspectRatio,
         videoAspectRatio: aspectRatio,
         bestFor: bestFor.trim(),
-        demoImageUrl: demoImageUrl.trim(),
+        demoImageUrl: demoImageUrls[0] ?? "",
+        demoImageUrls,
         isDefault,
       });
     } catch (err) {
@@ -442,77 +441,33 @@ export const EditStyleTemplateCardPopUp = ({
 
                 {!isProjectScope && (
                 <div>
-                  <label className={labelClass}>
-                    Demo Image
-                    <span className="ml-1.5 font-normal text-slate-400 dark:text-slate-500">(optional)</span>
-                  </label>
-                  <div className="flex items-start gap-3">
-                    <input
-                      ref={demoImageInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleDemoImageChange(e.target.files?.[0] ?? null)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => demoImageInputRef.current?.click()}
-                      disabled={uploadingDemoImage || generatingDemoImage}
-                      aria-label={demoImageUrl ? "Replace demo image" : "Upload demo image"}
-                      className="relative w-28 h-20 flex-shrink-0 rounded-xl overflow-hidden border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 text-slate-400 dark:text-slate-500 hover:border-brand-400 hover:text-brand-500 flex items-center justify-center transition-all cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      {uploadingDemoImage || generatingDemoImage ? (
-                        <Loader2 className="w-5 h-5 animate-spin" />
-                      ) : demoImageUrl ? (
-                        <Image src={demoImageUrl} alt="Demo image preview" fill unoptimized className="object-cover" />
-                      ) : (
-                        <ImagePlus className="w-5 h-5" />
-                      )}
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-slate-400 dark:text-slate-500 leading-relaxed">
-                        Paste a URL below, upload a sample frame, or generate one from your Image
-                        Prompt — previewed on the card so a large library stays scannable at a glance.
-                      </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={handleGenerateDemoImage}
-                          disabled={
-                            uploadingDemoImage ||
-                            generatingDemoImage ||
-                            (balance !== null && balance < GENERATE_DEMO_IMAGE_CREDIT_COST)
-                          }
-                          className="flex items-center gap-1.5 text-xs font-medium text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                        >
-                          {generatingDemoImage ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles className="w-3.5 h-3.5" />
-                          )}
-                          {generatingDemoImage ? "Generating…" : demoImageUrl ? "Regenerate" : "Generate"}
-                          <span className="flex items-center gap-0.5 text-slate-400 dark:text-slate-500">
-                            <CreditCoinIcon className="w-3 h-3" />
-                            {GENERATE_DEMO_IMAGE_CREDIT_COST}
-                          </span>
-                        </button>
-                        {demoImageUrl && !uploadingDemoImage && !generatingDemoImage && (
-                          <button
-                            type="button"
-                            onClick={() => setDemoImageUrl("")}
-                            className="flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Remove
-                          </button>
-                        )}
+                  <p className={labelClass}>Demo gallery <span className="font-normal text-slate-500">({demoImageUrls.length}/4)</span></p>
+                  <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">Each generated image shows a different scene in this style. A new batch replaces the gallery below; save to keep it.</p>
+                  {demoImageUrls.length > 0 && <ul className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {demoImageUrls.map((url, index) => <li key={url} className="overflow-hidden rounded-xl border border-slate-200 dark:border-white/15">
+                      <div className="relative aspect-video bg-slate-100 dark:bg-slate-950"><Image src={url} alt={`Demo ${index + 1}`} fill unoptimized className="object-contain" /></div>
+                      <div className="flex items-center justify-between gap-1 p-1.5 text-xs">
+                        {index === 0 ? <span className="font-semibold text-brand-700 dark:text-brand-300">Cover</span> : <button type="button" className="underline disabled:opacity-50" disabled={uploadingDemoImage || generatingDemoImage} onClick={() => setDemoImageUrls([url, ...demoImageUrls.filter((item) => item !== url)])}>Make cover</button>}
+                        <button type="button" aria-label={`Remove demo ${index + 1}`} disabled={uploadingDemoImage || generatingDemoImage} className="text-red-600 disabled:opacity-50 dark:text-red-400" onClick={() => setDemoImageUrls(demoImageUrls.filter((item) => item !== url))}><Trash2 className="size-3.5" /></button>
                       </div>
-                      {generatingDemoImage && (
-                        <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
-                          This can take up to 30-60 seconds. Please wait.
-                        </p>
-                      )}
-                    </div>
+                    </li>)}
+                  </ul>}
+                  <input ref={demoImageInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => handleDemoImageChange(e.target.files?.[0] ?? null)} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => demoImageInputRef.current?.click()} disabled={uploadingDemoImage || generatingDemoImage || demoImageUrls.length >= 4}
+                      className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold disabled:opacity-50 dark:border-white/15">
+                      {uploadingDemoImage ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />} Upload image
+                    </button>
+                    <select aria-label="Number of demo images" className="rounded-lg border border-slate-200 bg-transparent px-2 py-1.5 text-xs dark:border-white/15" value={demoCount} onChange={(e) => setDemoCount(Number(e.target.value))} disabled={generatingDemoImage || uploadingDemoImage}>
+                      {[1, 2, 3, 4].map((count) => <option key={count} value={count}>{count} {count === 1 ? "image" : "images"}</option>)}
+                    </select>
+                    <button type="button" onClick={handleGenerateDemoImage}
+                      disabled={uploadingDemoImage || generatingDemoImage || !imagePrompt.trim() || imagePromptOverLimit || (balance !== null && balance < demoCost)}
+                      className="flex items-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:opacity-50">
+                      {generatingDemoImage ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                      {generatingDemoImage ? "Generating…" : "Generate"} <CreditCoinIcon className="size-3.5" /> {demoCost} credits
+                    </button>
+                    {balance !== null && balance < demoCost && <span className="text-xs text-red-600 dark:text-red-400">Not enough credits</span>}
                   </div>
                 </div>
                 )}
@@ -600,14 +555,15 @@ export const EditStyleTemplateCardPopUp = ({
         <div className="mt-4 px-6 py-4 flex items-center justify-end gap-2.5 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-100 dark:border-slate-700/50">
           <button
             type="button"
-            onClick={() => !submitting && onClose()}
+            onClick={() => !submitting && !uploadingDemoImage && !generatingDemoImage && onClose()}
+            disabled={submitting || uploadingDemoImage || generatingDemoImage}
             className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 rounded-lg transition-all cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            disabled={submitting || anyFieldOverLimit}
+            disabled={submitting || uploadingDemoImage || generatingDemoImage || anyFieldOverLimit}
             className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-action-foreground bg-action hover:bg-action-hover rounded-lg shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}

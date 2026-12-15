@@ -1,12 +1,12 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 SceneDensity = Literal["small", "medium", "high"]
 
-IMAGE_PROMPT_MAX_WORDS = 500
-ANIMATION_PROMPT_MAX_WORDS = 300
+IMAGE_PROMPT_MAX_WORDS = 800
+ANIMATION_PROMPT_MAX_WORDS = 500
 
 
 def _within_word_limit(value: str, limit: int) -> bool:
@@ -28,6 +28,7 @@ class StyleTemplate(BaseModel):
     description: str
     best_for: str | None = None
     demo_image_url: str | None = None
+    demo_image_urls: list[str] = Field(default_factory=list, max_length=4)
     created_at: datetime
     updated_at: datetime
 
@@ -48,6 +49,16 @@ class StyleTemplateCreate(BaseModel):
     description: str
     best_for: str | None = None
     demo_image_url: str | None = None
+    # None means an older client sent only the cover (preserve other previews).
+    demo_image_urls: list[str] | None = Field(default=None, max_length=4)
+
+    @field_validator("image_prompt", "animation_prompt")
+    @classmethod
+    def prompt_word_limit(cls, value: str, info: ValidationInfo) -> str:
+        limit = IMAGE_PROMPT_MAX_WORDS if info.field_name == "image_prompt" else ANIMATION_PROMPT_MAX_WORDS
+        if not _within_word_limit(value, limit):
+            raise ValueError(f"Prompt must be {limit} words or fewer.")
+        return value
 
 
 class StyleTemplateUpdate(StyleTemplateCreate):
@@ -118,6 +129,9 @@ class GenerateDemoImageRequest(BaseModel):
     image_prompt: str
     best_for: str | None = None
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    name: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=12000)
+    count: int = Field(default=1, ge=1, le=4)
 
     @field_validator("image_prompt")
     @classmethod
@@ -129,5 +143,6 @@ class GenerateDemoImageRequest(BaseModel):
 
 class GenerateDemoImageResponse(BaseModel):
     demo_image_url: str
+    demo_image_urls: list[str]
     credits_spent: float
     credits_remaining: float

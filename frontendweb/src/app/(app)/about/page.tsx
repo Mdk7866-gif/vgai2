@@ -1,5 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Clapperboard, Layers3, SlidersHorizontal, Users } from "lucide-react";
+import { FOUNDER } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: "About",
+  description: `vgAI2 is an AI video creation studio founded by ${FOUNDER.name}, an engineer from NIT Warangal and founder of SYP3.`,
+  alternates: { canonical: "/about" },
+};
 
 const principles = [
   { icon: SlidersHorizontal, title: "You stay in the director’s chair", copy: "Edit a prompt, regenerate one scene, or upload your own media. Creative decisions stay with you." },
@@ -25,6 +33,17 @@ export default function AboutPage() {
             <p className="mt-3 text-sm leading-7 text-slate-500 dark:text-slate-400">{copy}</p>
           </article>
         ))}
+      </section>
+      <section aria-labelledby="founder-heading" className="rounded-3xl border border-slate-200/80 bg-white p-7 dark:border-white/10 dark:bg-surface sm:p-9">
+        <p className="eyebrow">Founder</p>
+        <h2 id="founder-heading" className="mt-3 text-3xl font-semibold tracking-tight text-slate-950 dark:text-white">{FOUNDER.name}</h2>
+        <p id="mujahid-khan" className="mt-4 max-w-3xl text-sm leading-7 text-slate-600 dark:text-slate-300">
+          Mujahid Khan founded vgAI2. He has an engineering background from NIT Warangal in Electrical and Electronics Engineering, with a minor in Computer Science and Engineering. He is also the founder of <a className="font-medium text-brand-700 underline-offset-2 hover:underline dark:text-brand-300" href={FOUNDER.studioUrl}>SYP3</a>, a website development studio that builds custom websites and business software.
+        </p>
+        <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+          <div><dt className="font-semibold text-slate-900 dark:text-white">Email</dt><dd className="mt-1"><a className="text-brand-700 hover:underline dark:text-brand-300" href={`mailto:${FOUNDER.email}`}>{FOUNDER.email}</a></dd></div>
+          <div><dt className="font-semibold text-slate-900 dark:text-white">Mobile</dt><dd className="mt-1"><a className="text-brand-700 hover:underline dark:text-brand-300" href={`tel:${FOUNDER.telephone}`}>{FOUNDER.telephoneDisplay}</a></dd></div>
+        </dl>
       </section>
       <section className="flex flex-col justify-between gap-5 rounded-3xl bg-slate-950 p-7 text-white sm:flex-row sm:items-center sm:p-9">
         <div><h2 className="text-xl font-semibold">Made for your creative process.</h2><p className="mt-2 text-sm leading-6 text-slate-400">Have a question or an idea that would make the studio better?</p></div>

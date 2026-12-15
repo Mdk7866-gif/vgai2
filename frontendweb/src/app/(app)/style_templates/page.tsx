@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Palette, LogIn, Sparkles, Library, FileDown } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
+import LibraryAIChat, { LibraryChatCard, LibraryChatToggle, type LibraryChatAttachment } from "@/components/LibraryAIChat";
+import LibraryWorkspace, { LIBRARY_CARD_GRID } from "@/components/LibraryWorkspace";
 import Pagination from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
 import { useAuth } from "@/context/AuthContext";
@@ -64,6 +66,20 @@ export default function StyleTemplatesPage() {
   const { user, requireAuth, loading: authLoading } = useAuth();
 
   const [templates, setTemplates] = useState<StyleTemplate[]>([]);
+  const [chatOpen, setChatOpen] = useState<boolean | null>(null);
+  const [chatAttachment, setChatAttachment] = useState<(LibraryChatAttachment & { requestId: number }) | null>(null);
+  const attachToChat = (item: LibraryChatAttachment) => {
+    if (!requireAuth()) return;
+    setChatOpen(true);
+    setChatAttachment((previous) => ({ ...item, requestId: (previous?.requestId ?? 0) + 1 }));
+  };
+  const acceptChatSave = (saved: StyleTemplate) => {
+    setTemplates((items) => items.some((item) => item.id === saved.id)
+      ? items.map((item) => item.id === saved.id ? saved : item) : [saved, ...items]);
+  };
+  const revealDropTarget = () => {
+    if (chatOpen === false && window.matchMedia("(min-width: 64rem)").matches) setChatOpen(true);
+  };
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [aspectFilter, setAspectFilter] = useState<AspectFilter>("all");
@@ -336,6 +352,7 @@ export default function StyleTemplatesPage() {
         video_aspect_ratio: values.videoAspectRatio,
         best_for: values.bestFor || null,
         demo_image_url: values.demoImageUrl || null,
+        demo_image_urls: values.demoImageUrls,
         is_default: values.isDefault,
       };
 
@@ -374,7 +391,11 @@ export default function StyleTemplatesPage() {
   };
 
   return (
-    <div className="flex flex-col gap-8 pb-16 animate-in fade-in duration-500">
+    <LibraryWorkspace editorOpen={chatOpen} editor={
+      <LibraryAIChat<StyleTemplate> key={user?.id ?? "guest"} kind="style" userId={user?.id} requireAuth={requireAuth}
+        open={chatOpen} onClose={() => setChatOpen(false)} requested={chatAttachment}
+        library={templates} starters={defaults.map((item) => ({ id: item.slug, name: item.name }))} onSaved={acceptChatSave} />
+    }>
       <div className="relative flex flex-col items-start justify-between gap-6 overflow-hidden rounded-3xl border border-brand-200/60 bg-gradient-to-br from-white via-brand-50/70 to-cyan-50/60 p-6 shadow-sm dark:border-white/10 dark:from-surface dark:via-surface dark:to-slate-900 lg:p-8">
         <div>
           <p className="eyebrow mb-3">A signature for every scene</p>
@@ -447,6 +468,7 @@ export default function StyleTemplatesPage() {
             <Plus className="w-5 h-5" />
             <span>Add Style Template</span>
           </button>
+          <LibraryChatToggle onOpen={() => setChatOpen(true)} />
         </div>
       </div>
 
@@ -472,7 +494,7 @@ export default function StyleTemplatesPage() {
       ) : loading ? (
         <CardGridSkeleton
           variant="panel"
-          gridClassName="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
+          gridClassName={LIBRARY_CARD_GRID}
           count={PAGE_SIZE}
         />
       ) : templates.length === 0 ? (
@@ -521,17 +543,18 @@ export default function StyleTemplatesPage() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+              <div className={LIBRARY_CARD_GRID}>
                 {pageItems.map((template) => (
-                  <StyleTemplateCard
-                    key={template.id}
-                    template={template}
-                    onEdit={handleEditClick}
-                    onDelete={handleDeleteClick}
-                    onToggleDefault={handleToggleDefault}
-                    togglingDefault={togglingDefaultId === template.id}
-                    onShareError={(message) => setAlert({ title: "Share failed", message })}
-                  />
+                  <LibraryChatCard key={template.id} id={template.id} name={template.name} kind="style" onAttach={attachToChat} onDragItem={revealDropTarget}>
+                    <StyleTemplateCard
+                      template={template}
+                      onEdit={handleEditClick}
+                      onDelete={handleDeleteClick}
+                      onToggleDefault={handleToggleDefault}
+                      togglingDefault={togglingDefaultId === template.id}
+                      onShareError={(message) => setAlert({ title: "Share failed", message })}
+                    />
+                  </LibraryChatCard>
                 ))}
               </div>
               <Pagination
@@ -564,6 +587,11 @@ export default function StyleTemplatesPage() {
         onClose={() => setDefaultsPopupOpen(false)}
         defaults={defaults}
         onImport={handleImportDefault}
+        onChat={(item) => {
+          if (!requireAuth()) return;
+          setDefaultsPopupOpen(false);
+          attachToChat({ source: "starter", identifier: item.slug });
+        }}
         importingSlug={importingSlug}
         importedSlugs={importedSlugs}
       />
@@ -594,6 +622,6 @@ export default function StyleTemplatesPage() {
         message={alert?.message ?? ""}
         type="error"
       />
-    </div>
+    </LibraryWorkspace>
   );
 }

@@ -37,8 +37,10 @@ export interface StyleTemplate {
   description: string;
   /** Content niches this style suits, e.g. "History, biography, philosophy". */
   best_for: string | null;
-  /** Cloudinary sample frame rendered in this style, previewed on the card. */
+  /** Cover (first preview), retained for older readers. */
   demo_image_url: string | null;
+  /** Up to four ordered previews. Absent on project snapshots and old responses. */
+  demo_image_urls?: string[];
   created_at: string;
   updated_at: string;
 }

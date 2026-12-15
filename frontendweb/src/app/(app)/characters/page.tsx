@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Users, LogIn, Sparkles, Library } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
+import LibraryAIChat, { LibraryChatCard, LibraryChatToggle, type LibraryChatAttachment } from "@/components/LibraryAIChat";
+import LibraryWorkspace, { LIBRARY_CARD_GRID } from "@/components/LibraryWorkspace";
 import Pagination from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
 import { useAuth } from "@/context/AuthContext";
@@ -40,6 +42,20 @@ export default function CharactersPage() {
   const { user, requireAuth, loading: authLoading } = useAuth();
 
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [chatOpen, setChatOpen] = useState<boolean | null>(null);
+  const [chatAttachment, setChatAttachment] = useState<(LibraryChatAttachment & { requestId: number }) | null>(null);
+  const attachToChat = (item: LibraryChatAttachment) => {
+    if (!requireAuth()) return;
+    setChatOpen(true);
+    setChatAttachment((previous) => ({ ...item, requestId: (previous?.requestId ?? 0) + 1 }));
+  };
+  const acceptChatSave = (saved: Character) => {
+    setCharacters((items) => items.some((item) => item.id === saved.id)
+      ? items.map((item) => item.id === saved.id ? saved : item) : [saved, ...items]);
+  };
+  const revealDropTarget = () => {
+    if (chatOpen === false && window.matchMedia("(min-width: 64rem)").matches) setChatOpen(true);
+  };
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const { page, setPage, pageCount, pageItems, totalItems } = usePagination(characters.filter((character) => `${character.name} ${character.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())), PAGE_SIZE);
@@ -263,7 +279,11 @@ export default function CharactersPage() {
   };
 
   return (
-    <div className="flex flex-col gap-8 pb-16 animate-in fade-in duration-500">
+    <LibraryWorkspace editorOpen={chatOpen} editor={
+      <LibraryAIChat<Character> key={user?.id ?? "guest"} kind="character" userId={user?.id} requireAuth={requireAuth}
+        open={chatOpen} onClose={() => setChatOpen(false)} requested={chatAttachment}
+        library={characters} starters={defaults.map((item) => ({ id: item.slug, name: item.name }))} onSaved={acceptChatSave} />
+    }>
       <div className="relative flex flex-col items-start justify-between gap-6 overflow-hidden rounded-3xl border border-brand-200/60 bg-gradient-to-br from-white via-brand-50/70 to-cyan-50/60 p-6 shadow-sm dark:border-white/10 dark:from-surface dark:via-surface dark:to-slate-900 lg:p-8">
         <div>
           <p className="eyebrow mb-3">Your recurring cast</p>
@@ -313,6 +333,7 @@ export default function CharactersPage() {
             <Plus className="w-5 h-5" />
             <span>Add Character</span>
           </button>
+          <LibraryChatToggle onOpen={() => setChatOpen(true)} />
         </div>
       </div>
 
@@ -338,7 +359,7 @@ export default function CharactersPage() {
       ) : loading ? (
         <CardGridSkeleton
           variant="media"
-          gridClassName="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
+          gridClassName={LIBRARY_CARD_GRID}
           count={PAGE_SIZE}
         />
       ) : characters.length === 0 ? (
@@ -361,16 +382,17 @@ export default function CharactersPage() {
         </div>
       ) : (
         <div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          <div className={LIBRARY_CARD_GRID}>
             {pageItems.map((character) => (
-              <CharacterCard
-                key={character.id}
-                character={character}
-                onEdit={handleEditClick}
-                onDelete={handleDeleteClick}
-                onToggleDefault={handleToggleDefault}
-                togglingDefault={togglingDefaultId === character.id}
-              />
+              <LibraryChatCard key={character.id} id={character.id} name={character.name} kind="character" onAttach={attachToChat} onDragItem={revealDropTarget}>
+                <CharacterCard
+                  character={character}
+                  onEdit={handleEditClick}
+                  onDelete={handleDeleteClick}
+                  onToggleDefault={handleToggleDefault}
+                  togglingDefault={togglingDefaultId === character.id}
+                />
+              </LibraryChatCard>
             ))}
           </div>
           <Pagination
@@ -401,6 +423,11 @@ export default function CharactersPage() {
         onClose={() => setDefaultsPopupOpen(false)}
         defaults={defaults}
         onImport={handleImportDefault}
+        onChat={(item) => {
+          if (!requireAuth()) return;
+          setDefaultsPopupOpen(false);
+          attachToChat({ source: "starter", identifier: item.slug });
+        }}
         importingSlug={importingSlug}
         importedSlugs={importedSlugs}
       />
@@ -431,6 +458,6 @@ export default function CharactersPage() {
         message={alert?.message ?? ""}
         type="error"
       />
-    </div>
+    </LibraryWorkspace>
   );
 }

@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Pencil, Trash2, Star, Palette, Loader2, Sparkles, ImageOff, ZoomIn, Download, Share2 } from "lucide-react";
 import type { StyleTemplate } from "@/types/styletemplate";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
+import MultipleImageViewCardPopUp from "@/components/MultipleImageViewCardPopUp";
 import { downloadStyleTemplateJson, shareStyleTemplateJson } from "@/lib/styleTemplateShare";
 
 interface StyleTemplateCardProps {
@@ -27,6 +28,7 @@ export const StyleTemplateCard = ({
   onShareError,
 }: StyleTemplateCardProps) => {
   const isPortrait = template.image_aspect_ratio === "9:16";
+  const demos = template.demo_image_urls?.length ? template.demo_image_urls : template.demo_image_url ? [template.demo_image_url] : [];
   const [zoomOpen, setZoomOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
 
@@ -159,6 +161,7 @@ export const StyleTemplateCard = ({
                 src={template.demo_image_url}
                 alt=""
                 aria-hidden="true"
+                draggable={false}
                 fill
                 unoptimized
                 className="object-cover scale-110 blur-xl opacity-40"
@@ -167,14 +170,16 @@ export const StyleTemplateCard = ({
             <Image
               src={template.demo_image_url}
               alt={`${template.name} demo frame`}
+              draggable={false}
               fill
               unoptimized
               className={isPortrait ? "object-contain" : "object-cover"}
             />
+            {demos.length > 1 && <span className="absolute right-2 top-2 rounded-full bg-black/75 px-2 py-1 text-[11px] font-semibold text-white">{demos.length} demos</span>}
             <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
               <span className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold bg-black/70 text-white">
                 <ZoomIn className="w-3.5 h-3.5" />
-                View full image
+                {demos.length > 1 ? "View gallery" : "View full image"}
               </span>
             </div>
           </>
@@ -194,12 +199,9 @@ export const StyleTemplateCard = ({
         </p>
       </div>
 
-      <ImageZoomPopUp
-        isOpen={zoomOpen}
-        onClose={() => setZoomOpen(false)}
-        imageUrl={template.demo_image_url ?? ""}
-        alt={`${template.name} demo frame`}
-      />
+      {zoomOpen && (demos.length > 1
+        ? <MultipleImageViewCardPopUp isOpen onClose={() => setZoomOpen(false)} imageUrls={demos} title={template.name} />
+        : <ImageZoomPopUp isOpen onClose={() => setZoomOpen(false)} imageUrl={demos[0] ?? ""} alt={`${template.name} demo frame`} />)}
     </div>
   );
 };

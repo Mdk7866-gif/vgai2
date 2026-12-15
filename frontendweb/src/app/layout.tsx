@@ -7,6 +7,7 @@ import { CreditBalanceProvider } from "@/context/CreditBalanceContext";
 import { ProjectsProvider } from "@/context/ProjectsContext";
 import LoginModal from "@/components/LoginModal";
 import AccessRevokedModal from "@/components/AccessRevokedModal";
+import { FOUNDER, SITE_DESCRIPTION, SITE_NAME, SITE_URL, SUPPORT_EMAIL } from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -19,27 +20,72 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://vgai2.com"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "vgAI2 | AI Video Creation Studio",
     template: "%s | vgAI2",
   },
-  description:
-    "Turn scripts into editable scenes, AI-generated images, animations, and downloadable video assets with vgAI2.",
-  applicationName: "vgAI2",
-  keywords: ["AI video generator", "script to video", "AI scene generator", "faceless video creator"],
-  robots: { index: true, follow: true },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: FOUNDER.name, url: `${SITE_URL}/about` }],
+  creator: FOUNDER.name,
+  publisher: SITE_NAME,
+  category: "video creation",
+  keywords: [
+    "AI video creation studio",
+    "script to scenes",
+    "AI scene generator",
+    "reusable AI characters",
+    "faceless video assets",
+  ],
+  robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large" } },
   openGraph: {
     type: "website",
-    siteName: "vgAI2",
+    locale: "en_US",
+    siteName: SITE_NAME,
     title: "vgAI2 | AI Video Creation Studio",
-    description: "Turn scripts into editable scenes, AI-generated images, animations, and downloadable video assets.",
+    description: SITE_DESCRIPTION,
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "vgAI2 | AI Video Creation Studio",
-    description: "Turn scripts into editable scenes, AI-generated images, animations, and downloadable video assets.",
+    description: SITE_DESCRIPTION,
   },
+};
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      email: SUPPORT_EMAIL,
+      description: SITE_DESCRIPTION,
+      founder: { "@id": `${SITE_URL}/about#mujahid-khan` },
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      url: SITE_URL,
+      name: SITE_NAME,
+      description: SITE_DESCRIPTION,
+      publisher: { "@id": `${SITE_URL}/#organization` },
+    },
+    {
+      "@type": "Person",
+      "@id": `${SITE_URL}/about#mujahid-khan`,
+      name: FOUNDER.name,
+      jobTitle: "Founder",
+      email: FOUNDER.email,
+      telephone: FOUNDER.telephone,
+      url: `${SITE_URL}/about`,
+      alumniOf: { "@type": "CollegeOrUniversity", name: "National Institute of Technology Warangal" },
+      worksFor: { "@id": `${SITE_URL}/#organization` },
+      affiliation: { "@type": "Organization", name: FOUNDER.studioName, url: FOUNDER.studioUrl },
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -77,6 +123,7 @@ export default function RootLayout({
             `,
           }}
         />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
         <ThemeProvider>
           <AuthProvider>
             <CreditBalanceProvider>

@@ -5,6 +5,7 @@ from app.routes.characters import crud as characters_crud
 from app.routes.contact import crud as contact_crud
 from app.routes.characters import defaults as characters_defaults
 from app.routes.characters import generatecharacter as characters_generate
+from app.routes import library_chats
 from app.routes.styletemplates import crud as styletemplates_crud
 from app.routes.styletemplates import defaults as styletemplates_defaults
 from app.routes.styletemplates import generatetemplate as styletemplates_generate
@@ -45,6 +46,7 @@ api_router.include_router(characters_generate.router)
 api_router.include_router(styletemplates_defaults.router)
 api_router.include_router(styletemplates_crud.router)
 api_router.include_router(styletemplates_generate.router)
+api_router.include_router(library_chats.router)
 api_router.include_router(scripttemplates_generate.router)
 api_router.include_router(scripttemplates_crud.router)
 api_router.include_router(payments_crud.router)
