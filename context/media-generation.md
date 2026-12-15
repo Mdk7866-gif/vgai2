@@ -4,7 +4,7 @@ Server paths below are in `backend/app/routes/project/`. UI: `frontendweb/src/co
 
 ## Distinguish intent
 
-- First generation or **Generate edit** uses `imagegeneration.py` → `generate_and_save` with the saved prompt. An edited prompt must not trigger an extra rewrite or its fee.
+- First generation or **Generate edit** uses `imagegeneration.py` → `generate_and_save` with the saved prompt. An edited prompt must not trigger an extra rewrite or its fee. Reference sheets identify people; their printed names and grid are not copied into a scene unless that prompt asks for visible text. Generation also asks for coherent limbs.
 - **Regenerate** on an existing image with an unchanged prompt uses `imageregeneration.py` → `regenerate_and_save`. Rewrite both prompts while preserving style, then generate from the new text. A hand edit can separately offer `sync_animation_prompt`; don't charge for sync without confirmation. Avoid duplicate blur prompts during other actions.
 - `generate_thumbnail_and_save` uses the saved project thumbnail prompt. `animationgeneration.py` requires a scene image and animation prompt. See [AI routing](ai-providers.md) and [charges](billing.md).
 - Manual scene uploads and asset deletion use `generatedscenecard.py`, not AI routes. Reject conflicts with in-progress generation. Replacing existing media is destructive; preserve the UI warning. Preserve [Cloudinary ownership](shared/media.md).

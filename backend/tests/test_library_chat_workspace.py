@@ -268,7 +268,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertTrue(char_after["dirty"] and style_after["dirty"])
         self.assertEqual([group["id"] for group in changes], [char["id"], style["id"], new["id"]])
         self.assertEqual(changes[0]["changes"]["description"]["before"], "Green jacket")
-        self.assertEqual(update["messages"][1]["content"], "ठीक है।")
+        self.assertTrue(update["messages"][1]["content"].startswith("ठीक है।\n\nMeasured:"))
         self.invoke.assert_awaited_once()
         self.reserve.assert_called_once_with(self.user, 2, "editing a library workspace with AI")
         blocks = self.invoke.call_args.args[0][-1].content
@@ -329,11 +329,29 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(chat["assets"], [])
         self.assertEqual(len(self.tables["characters"]), 2)
 
+    def test_explicit_word_cap_is_enforced_even_when_the_model_returns_a_longer_brief(self):
+        character = self.character_row(description=" ".join(f"{i}. CHAR {i:02d} long look notes." for i in range(1, 9)))
+        self.tables["characters"].append(character)
+        path, chat = self.create()
+        chat = self.ok(self.act(path, chat, "attachments", kind="character", source="library", identifier=character["id"]))
+        asset = chat["assets"][0]
+        long_text = " ".join(["word"] * 40)
+        self.invoke.return_value = workspace.WorkspaceEdit(
+            summary="Shortened.", patches=[self.patch_asset(asset, description=long_text)], new_characters=[],
+        )
+        updated = self.ok(self.act(path, chat, "messages", instruction="make the description less than 12 words"))["chat"]
+        self.assertLessEqual(len(updated["assets"][0]["draft"]["description"].split()), 11)
+        self.assertIn("11", updated["messages"][1]["content"])
+
     def test_invalid_model_edits_and_failed_preview_refund_without_committing(self):
         path, chat = self.create()
         chat = self.ok(self.act(path, chat, "attachments", kind="style", source="file", style=STYLE))
         asset = chat["assets"][0]
-        for patch_ in (self.patch_asset(asset, image_prompt="नई रोशनी"), self.patch_asset({"id": str(uuid4())}, name="Other")):
+        for patch_ in (
+            self.patch_asset(asset, image_prompt="नई रोशनी"),
+            self.patch_asset({"id": str(uuid4())}, name="Other"),
+            self.patch_asset(asset, image_prompt=" ".join(["word"] * 801)),
+        ):
             self.invoke.return_value = workspace.WorkspaceEdit(summary="Failed.", patches=[patch_], new_characters=[])
             self.assertEqual(self.act(path, chat, "messages", instruction="Change it").status_code, 502)
             chat = self.current(path)
@@ -343,8 +361,8 @@ class LibraryWorkspaceTests(unittest.TestCase):
             self.refund.assert_called_with(self.user, 1)
         self.reserve.side_effect = HTTPException(status_code=402)
         self.assertEqual(self.act(path, chat, "messages", instruction="Change it").status_code, 402)
-        self.assertEqual(self.invoke.await_count, 2)
-        self.assertEqual(self.refund.call_count, 2)
+        self.assertEqual(self.invoke.await_count, 3)
+        self.assertEqual(self.refund.call_count, 3)
         self.reserve.side_effect = None
         self.demos.side_effect = HTTPException(status_code=502)
         chat = self.current(path)

@@ -67,11 +67,27 @@ async def _download(url: str) -> bytes:
         return response.content
 
 
+def _guard_scene_prompt(prompt: str, has_references: bool) -> str:
+    """Keep sheet labels and anatomy mistakes out of ordinary scene images."""
+    rules = (
+        "Draw only the finished scene, not a character sheet. Keep each depicted body coherent: "
+        "no extra, missing, or fused hands, arms, legs, or feet, unless that character's own design has a different body."
+    )
+    if has_references:
+        rules += (
+            " The attached images are identification sheets only. Copy the matching person's face, hair, outfit, and proportions. "
+            "Do not copy the sheet grid, borders, or any name printed on it. Do not write character names or labels on this image "
+            "unless the scene prompt explicitly asks for that visible text."
+        )
+    return f"{rules}\n\n{prompt}"
+
+
 async def _generate_image_bytes(
     prompt: str, reference_urls: list[str], size: str, model: str, quality: str
 ) -> bytes:
     """Generates one image, referencing character sheets via a multi-image edit
     call when any are given, or a plain generate call otherwise."""
+    prompt = _guard_scene_prompt(prompt, bool(reference_urls))
     if openai_client is None:
         raise HTTPException(status_code=500, detail="OpenAI is not configured on the backend.")
 

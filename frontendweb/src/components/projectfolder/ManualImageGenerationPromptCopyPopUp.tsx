@@ -24,6 +24,8 @@ function buildBatchPrompt(batchScenes: Scene[]): string {
   const header =
     `Generate ${batchScenes.length} separate images from the prompts below, one image per prompt, in order. ` +
     `Keep every character exactly consistent with the reference sheet images attached in this chat. ` +
+    `Those sheets may show several named people. Use a name only to choose the right person. Do not copy the sheet grid or print those names on the scene unless that scene prompt asks for visible text. ` +
+    `Keep normal anatomy: no extra, missing, or fused hands, arms, legs, or feet unless that character's design has a different body. ` +
     `Output every image as a .png file only — never .webp or any other format. ` +
     `Name each output file exactly as given in its "File name" line below (e.g. scene_${batchScenes[0].scene_number}.png) so they save with the right name. ` +
     `Do not add any text, watermark, or label onto the images themselves (no scene numbers, no captions) — generate purely what each prompt describes; the file name is the only place the scene number should appear.\n`;

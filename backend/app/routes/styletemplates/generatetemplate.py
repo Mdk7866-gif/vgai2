@@ -33,10 +33,8 @@ router = APIRouter(prefix="/styletemplates", tags=["styletemplates"])
 GENERATE_CREDIT_COST = 2
 
 # Hard word-count ceilings — MUST match EditStyleTemplateCardPopUp.tsx exactly.
-# The LLM is only ever *asked* to respect these via the prompt below, which isn't
-# a guarantee, so _build_style_template_draft() also hard-truncates each field
-# to its limit before returning — otherwise an over-limit draft would fail the
-# frontend's own word-count validation the moment the user tries to import it.
+# The LLM is asked to respect these limits. An over-limit draft is rejected and
+# refunded instead of keeping the first N words, which can drop instructions at the end.
 DESCRIPTION_MAX_WORDS = 150
 YOUTUBE_PROMPT_MAX_WORDS = 150
 
@@ -99,13 +97,6 @@ class _StyleTemplateDraft(BaseModel):
     youtube_thumbnail_image_prompt: str
 
 
-def _truncate_words(text: str, max_words: int) -> str:
-    words = text.split()
-    if len(words) <= max_words:
-        return text
-    return " ".join(words[:max_words])
-
-
 async def _build_style_template_draft(
     template_name: str, description: str, aspect_ratio: str
 ) -> _StyleTemplateDraft:
@@ -136,16 +127,19 @@ async def _build_style_template_draft(
     if not isinstance(draft, _StyleTemplateDraft):
         raise HTTPException(status_code=502, detail="Style template generation returned an unexpected format.")
 
-    # Hard safety net — see the comment on the word-limit constants above.
-    draft.description = _truncate_words(draft.description, DESCRIPTION_MAX_WORDS)
-    draft.image_prompt = _truncate_words(draft.image_prompt, IMAGE_PROMPT_MAX_WORDS)
-    draft.animation_prompt = _truncate_words(draft.animation_prompt, ANIMATION_PROMPT_MAX_WORDS)
-    draft.youtube_title_description_tags_prompt = _truncate_words(
-        draft.youtube_title_description_tags_prompt, YOUTUBE_PROMPT_MAX_WORDS
-    )
-    draft.youtube_thumbnail_image_prompt = _truncate_words(
-        draft.youtube_thumbnail_image_prompt, YOUTUBE_PROMPT_MAX_WORDS
-    )
+    limits = {
+        "description": (draft.description, DESCRIPTION_MAX_WORDS),
+        "image_prompt": (draft.image_prompt, IMAGE_PROMPT_MAX_WORDS),
+        "animation_prompt": (draft.animation_prompt, ANIMATION_PROMPT_MAX_WORDS),
+        "youtube_title_description_tags_prompt": (draft.youtube_title_description_tags_prompt, YOUTUBE_PROMPT_MAX_WORDS),
+        "youtube_thumbnail_image_prompt": (draft.youtube_thumbnail_image_prompt, YOUTUBE_PROMPT_MAX_WORDS),
+    }
+    for field, (text, limit) in limits.items():
+        if text and len(text.split()) > limit:
+            raise HTTPException(
+                status_code=502,
+                detail=f"The generated {field.replace('_', ' ')} was {len(text.split())} words, over the {limit}-word limit. Nothing was kept. Please try again.",
+            )
 
     return draft
 

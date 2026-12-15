@@ -32,10 +32,6 @@ GENERATE_PRO_CREDIT_COST = 20
 SHEET_IMAGE_SIZE = "1792x1008"
 
 
-def _truncate_words(text: str, max_words: int) -> str:
-    words = text.split()
-    return text if len(words) <= max_words else " ".join(words[:max_words])
-
 CHARACTER_PROMPT_SYSTEM_MESSAGE = (
     "You are a concept artist's assistant. Given a character's name and description "
     "(and optionally a reference photo), write a single detailed image-generation prompt "
@@ -92,9 +88,14 @@ async def _build_character_prompt(
         raise HTTPException(status_code=502, detail=f"Failed to generate character prompt: {e}")
 
     prompt_text = response.content if isinstance(response.content, str) else str(response.content)
-    # The accepted prompt becomes the saved character description, whose manual
-    # form uses the same limit. Prompting alone is not enforcement.
-    return _truncate_words(prompt_text.strip(), MAX_CHARACTER_DESCRIPTION_WORDS)
+    prompt_text = prompt_text.strip()
+    # Do not keep only the first 500 words. The ending can hold the last views or labels.
+    if len(prompt_text.split()) > MAX_CHARACTER_DESCRIPTION_WORDS:
+        raise HTTPException(
+            status_code=502,
+            detail=f"The generated character brief was over {MAX_CHARACTER_DESCRIPTION_WORDS} words. Nothing was kept. Please try again.",
+        )
+    return prompt_text
 
 
 async def _generate_sheet_image(

@@ -389,11 +389,31 @@ def _word_limit(text: str, limit: int) -> str:
     return text if len(words) <= limit else " ".join(words[:limit])
 
 
+def _reject_over_capacity(kind: Kind, fields: dict) -> None:
+    """Refuse an edit that would have to be cut off to fit a stored field."""
+    limits = {"name": ("characters", 200), "best_for": ("characters", 200)}
+    if kind == "character":
+        limits["description"] = ("words", MAX_CHARACTER_DESCRIPTION_WORDS)
+    else:
+        limits.update({key: ("words", limit) for key, limit in STYLE_WORD_LIMITS.items()})
+    for key, value in fields.items():
+        if not isinstance(value, str) or key not in limits:
+            continue
+        unit, limit = limits[key]
+        size = len(value) if unit == "characters" else len(value.split())
+        if size > limit:
+            raise HTTPException(
+                status_code=502,
+                detail=f"The AI exceeded the {limit} {unit} limit for {key.replace('_', ' ')}. Nothing was saved. Ask for a shorter version.",
+            )
+
+
 def _apply_changes(kind: Kind, draft: dict, response: CharacterChanges) -> tuple[dict, dict]:
     return _apply_field_changes(kind, draft, response.model_dump(exclude={"summary"}, exclude_none=True))
 
 
 def _apply_field_changes(kind: Kind, draft: dict, changes: dict) -> tuple[dict, dict]:
+    _reject_over_capacity(kind, changes)
     updated = {**draft}
     for key, value in changes.items():
         value = value.strip()
@@ -431,7 +451,9 @@ async def _edit_draft(kind: Kind, chat: dict, instruction: str, model: str) -> C
     )
     if kind == "style":
         system += (
-            f"Keep fields reusable across multiple scenes. Word limits: {STYLE_WORD_LIMITS}. Never erase required prompts. "
+            f"Keep fields reusable across multiple scenes. Count words and stay inside these limits: {STYLE_WORD_LIMITS}. "
+            "Names and best for are at most 200 characters. Never return a field over its limit; shorten it yourself. "
+            "Never erase required prompts. "
             "Understand requests written in any language or script, including Hindi and Romanized Hinglish. "
             "Use the user's preferred conversation language for the summary or clarification; otherwise match their latest message. "
             "This applies only to the summary. Write every new or revised style template field in natural English: "
@@ -442,9 +464,11 @@ async def _edit_draft(kind: Kind, chat: dict, instruction: str, model: str) -> C
         )
     else:
         system += (
-            f"The description is the visual brief for the attached character sheet (max {MAX_CHARACTER_DESCRIPTION_WORDS} words). "
-            "A sheet may show one character in several views, or several different characters together. Describe the full desired sheet, "
-            "including retained people and the requested change. Do not change a lineup into a single-character turnaround, or the reverse, unless asked."
+            f"The description is the visual brief for the attached character sheet. Count words and keep it to {MAX_CHARACTER_DESCRIPTION_WORDS} words or fewer, "
+            "and the name to 200 characters. Do not return an over-limit brief. "
+            "A sheet may show one character in several views, or several different named characters together. For a group sheet, "
+            "list every person as a numbered roster with one exact name and one distinctive look, and say the name must be printed under that person. "
+            "Do not rename or merge them. Do not change a lineup into a single-character turnaround, or the reverse, unless asked."
         )
     context = {key: chat["draft"].get(key) for key in (STYLE_FIELDS if kind == "style" else ("name", "description"))}
     history = [item for item in chat["messages"] if item["role"] != "event"][-10:]
@@ -532,9 +556,10 @@ async def _render_sheet(draft: dict, folder: str) -> str:
     content, mime = await _read_reference(draft["character_sheet_url"])
     prompt = (
         f"Edit this character sheet for {draft['name']}. Desired sheet: {draft['description']}\n"
-        "The sheet may contain one character or several different characters. Edit the supplied image and preserve its layout, "
-        "people, labels, poses, and style except where the brief explicitly changes them. Do not replace a multi-character lineup "
-        "with a single-character turnaround, or the reverse, unless the brief asks for that. Use a plain white background unless the brief says otherwise."
+        "The sheet may contain one character or several different named characters. For a group, draw equal non-overlapping cells, "
+        "every person fully visible, with their exact brief name in bold uppercase underneath. Keep those spellings and do not swap looks. "
+        "Edit the supplied image and preserve its layout, people, labels, poses, and style except where the brief explicitly changes them. "
+        "Do not replace a lineup with a single-character turnaround, or the reverse, unless asked. Use a plain white background unless the brief says otherwise."
     )
     try:
         async with asyncio.timeout(240):
