@@ -215,7 +215,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           else void perform("Attaching style file…", async () => { const current = await ensure(); setChat(await post(`/library-workspaces/${current.id}/attachments`, { revision: current.revision, kind: "style", source: "file", style: parseStyleTemplateImport(await picked.text()) })); });
         }} />
         <div className="relative min-h-0 flex-1">
-        {showDraftJump && chat && !showHistory && <button type="button" className="absolute inset-x-3 top-2 z-10 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-amber-950 shadow-md dark:border-amber-300/40 dark:bg-amber-950 dark:text-amber-50" onClick={() => { drafts.current?.scrollIntoView({ block: "start", behavior: "smooth" }); drafts.current?.focus({ preventScroll: true }); }}>
+        {showDraftJump && chat && !showHistory && <button type="button" className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-left text-xs font-semibold text-amber-950 shadow-sm dark:border-amber-300/40 dark:bg-amber-950 dark:text-amber-50" onClick={() => { drafts.current?.scrollIntoView({ block: "start", behavior: "smooth" }); drafts.current?.focus({ preventScroll: true }); }}>
           <span className="min-w-0 truncate">Working drafts{activeAsset ? ` · ${activeAsset.draft.name || "Untitled"}` : ""}</span><span>Back to top</span>
         </button>}
         <div ref={scroll} onScroll={(event) => setShowDraftJump(event.currentTarget.scrollTop > 140)} className="h-full overflow-y-auto p-4">
@@ -240,7 +240,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
             {moreHistory && <button type="button" className={SECONDARY} onClick={() => void loadHistory(historyPage + 1)}>Load older chats</button>}
           </div>}
           {chat && !showHistory && <>
-            <section ref={drafts} tabIndex={-1} aria-label="Working drafts" className="mb-4 scroll-mt-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-300/40 dark:bg-amber-950/40 dark:text-amber-50">
+            <section ref={drafts} tabIndex={-1} aria-label="Working drafts" className="-mx-4 -mt-4 mb-4 scroll-mt-0 border-x-0 border-b border-t-0 border-amber-300 bg-amber-50 p-3 text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-300/40 dark:bg-amber-950/40 dark:text-amber-50">
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-200">Working drafts · not chat</p>
               <div className="mb-3 flex gap-2 overflow-x-auto pb-1">{chat.assets.map((asset) => <button type="button" key={asset.id} onClick={() => setActive(asset.id)} className={`shrink-0 rounded-xl border px-2 py-1 text-left text-xs ${asset.kind === "style" ? "border-violet-300 bg-violet-50 text-violet-950 dark:border-violet-300/40 dark:bg-violet-950 dark:text-violet-100" : "border-teal-300 bg-teal-50 text-teal-950 dark:border-teal-300/40 dark:bg-teal-950 dark:text-teal-100"} ${asset.id === activeAsset?.id ? "ring-2 ring-amber-500" : ""}`}>
               <span className="block font-bold uppercase">{asset.kind}</span><span className="block max-w-32 truncate">{String(asset.draft.name || "Untitled")}</span>{asset.dirty && <span className="text-amber-700 dark:text-amber-300">Unsaved</span>}
