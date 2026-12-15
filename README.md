@@ -2,7 +2,7 @@
 
 [vgAI2](https://vgai2.com) turns scripts into editable scenes and downloadable visual assets for landscape videos and vertical Shorts/Reels. Creators can research topics, write scripts, build reusable libraries, generate scene images and animations, upload their own media, and export assets for final assembly elsewhere.
 
-**Agents:** start at [AGENTS.md](AGENTS.md) and the [context index](context/README.md). The [admin portal](../vgai2admin/README.md) is a separate local application, not a route on this site.
+**Agents:** start at [AGENTS.md](AGENTS.md), then use the [repository tree and feature guides](context/README.md#repository-map) to find the files for your task. The [admin portal](../vgai2admin/README.md) is a separate local application, not a route on this site.
 
 ## Local setup
 

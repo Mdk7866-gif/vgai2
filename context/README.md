@@ -2,6 +2,40 @@
 
 Start with [AGENTS.md](../AGENTS.md). This index is a map, not a reading list. Pick the smallest set of guides that covers the task. Each guide owns the behavior described here; inspect the named source files for exact values. Paths inside guides are relative to `vgai2/` unless they are Markdown links.
 
+## Repository map
+
+This is the customer app. Next.js (`frontendweb/`) calls FastAPI (`backend/`), which talks to Supabase, Cloudinary, and AI providers. The local-only admin app lives in a separate checkout, `../vgai2admin/`.
+
+```text
+vgai2/
+├── AGENTS.md                         # Instructions for agents starting a task
+├── README.md                         # Local setup and checks
+├── context/                          # Feature and architecture guides
+│   └── shared/                       # Contracts used by both customer and admin apps
+├── frontendweb/                      # Next.js customer app
+│   └── src/                          # Frontend source
+│       ├── app/                      # Pages, layouts, and SEO metadata
+│       │   └── (app)/                # Main site routes; (app) is not part of the URL
+│       ├── components/              # Shared UI and feature components
+│       ├── context/                  # Client state providers, not documentation
+│       ├── hooks/                    # Reusable React hooks
+│       ├── lib/                      # API client, Supabase client, and utilities
+│       └── types/                    # TypeScript models and API types
+├── backend/                          # FastAPI customer API
+│   ├── app/                          # Backend source
+│   │   ├── main.py                   # Application setup and router registration
+│   │   ├── routes/                   # API handlers; start with routes/router.py
+│   │   └── schemas/                  # Pydantic request and response models
+│   └── tests/                        # Backend behavior tests with provider fixtures
+├── migration/                        # Older customer migrations; see the database guide
+├── vgaidatabase.sql                  # Full schema snapshot, not an upgrade script
+├── docker-compose.yml                # Full stack built from source
+├── compose.deploy.yaml               # Production stack that pulls Docker Hub images
+└── nginx/templates/                  # Reverse-proxy configuration
+```
+
+For a UI change, start at the page under `frontendweb/src/app/`. For an API change, start at `backend/app/routes/router.py` and follow the registered handler and schema. Use the guide below for behavior and tests rather than reading every file in the tree.
+
 ## Follow the creator's workflow
 
 | Open this guide | When to read or update it |
