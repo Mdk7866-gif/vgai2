@@ -192,8 +192,8 @@ Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JS
     "tags": "comma-separated YouTube tags",
     "thumbnail_prompt": "an image prompt for a YouTube thumbnail"
   },
-  "compact_image_prompt": "ONE short reusable style-prefix fragment (art style, rendering technique, color treatment, linework, aspect ratio) that will be prepended to every scene's scene_image_prompt — individual scene prompts should NOT restate the style",
-  "compact_animation_prompt": "the same idea for scene_animation_prompt (motion/camera style, aspect ratio)"
+  "compact_image_prompt": "reusable multiline visual style and artifact-prevention instructions, prepended to each scene image prompt",
+  "compact_animation_prompt": "reusable multiline motion, camera, and first-frame consistency instructions, prepended to each scene animation prompt"
 }
 
 Rules:
@@ -211,8 +211,9 @@ Rules:
 - scene_animation_prompt is 2 to 4 sentences of motion for this shot only. Do not restate the art style. The video model gets only the scene image and this prompt, not the character sheet. Tie each person's motion to distinct visible cues from the image prompt, such as their clothes, hair, prop, or starting position, never to a name alone. This applies even when all the people come from one sheet.
 - Any date, weekday, year, number, name, or label drawn in the image is copied from this scene_text. If the year is not in the sentence, do not draw a year. If a fact is unclear, draw no writing. Do not invent a calendar, certificate, chart, ticker, or document the sentence is not about. When a chart or number belongs, it fills the frame and its labels match the sentence.
 - No subtitles, captions, or watermarks unless the style description asks for them. Do not put a logo in the reusable style prefix. If the style description or the image style prompt asks for an organization's logo when that organization is named, draw that logo only in a scene whose scene_text names it. Do not invent a logo for a name that sentence does not contain.
-- compact_image_prompt is only the reusable art style: medium, line, color, light, aspect ratio. No person, room, prop, logo, or caption.
-- compact_animation_prompt is only the reusable motion style. No repeated gesture.
+- Each compact prompt is a reusable prefix, usually 3–4 concise lines; use more if the style needs them and fewer if there is little to say. In JSON strings use escaped newlines (\\n). Preserve the style snapshot's important instructions. Use concrete, style-specific safeguards, not generic quality filler. Neither prefix should name particular people, places, props, logos, captions, or recurring actions. Do not repeat the prefixes in individual scene prompts.
+- compact_image_prompt covers medium, rendering, linework, palette, lighting, and image aspect ratio as applicable. For styles with visible faces or bodies, prevent unintended deformation, doubled features, and extra or fused limbs while keeping intentional stylization. For example, if a sitcom cartoon uses dot pupils, use exactly one clean pupil dot per visible open eye, with consistent gaze; no duplicate pupil dots or stray marks that read as pupils. Do not impose that design on other styles or override the reference eye design.
+- compact_animation_prompt covers permitted camera and motion, timing, and video aspect ratio. Honor locked-camera or stillness rules. Preserve first-frame character identity, silhouettes, eye design, and anatomy throughout the shot; where relevant, prevent pupil duplication or drift, face warping, flicker, or extra limbs during movement. Put individual gestures in the scene prompt.
 - Follow the given YouTube prompts for metadata. Do not promise income or tell the viewer to buy or sell unless the script itself does.
 - Return exactly ONE top-level JSON object, once only. Do not repeat or append a second response.
 - Before sending, ensure the response is valid JSON. Escape every double quote inside a text value as \`\\"\`.

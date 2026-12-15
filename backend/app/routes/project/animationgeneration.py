@@ -59,7 +59,8 @@ async def _ground_animation_prompt(image_url: str, motion_prompt: str, image_pro
         SystemMessage(content=(
             "Adapt the requested motion for an image-to-video model that sees only the attached first frame "
             "and your final prompt, not the character sheet or cast names. Preserve the requested actions, "
-            "timing, camera, style, stillness, and other constraints. Use the original image brief only to map "
+            "timing, camera, style, stillness, and specific safeguards against artifacts such as pupil duplication "
+            "or face warping. Use the original image brief only to map "
             "names to appearances. The actual frame controls visible details. Identify each person by distinct "
             "visible cues (clothes, hair, held prop) and their starting position from the viewer's perspective. "
             "For example: The girl in blue at the microphone sings; the boy in a red jacket on the right walks. "

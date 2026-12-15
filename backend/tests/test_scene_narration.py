@@ -89,6 +89,18 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["scene_number"] for row in rows], [1, 2, 3])
         self.remove_asset.assert_awaited_once_with("fixture-thumbnail", resource_type="image")
 
+    async def test_multiline_style_prefixes_are_preserved_on_every_scene(self):
+        table = self.storage.table.return_value
+        table.select.return_value.eq.return_value.execute.return_value.data = []
+        table.insert.return_value.execute.return_value.data = []
+        draft = make_draft(LINES)
+        draft.compact_image_prompt = "Flat sitcom cartoon.\nOne pupil dot per visible open eye."
+        draft.compact_animation_prompt = "Locked camera.\nPreserve the first frame's eye design"
+        await common.persist_scene_split(self.project, [], draft)
+        for row in table.insert.call_args.args[0]:
+            self.assertEqual(row["scene_image_prompt"], draft.compact_image_prompt + " Frame")
+            self.assertEqual(row["scene_animation_prompt"], draft.compact_animation_prompt + ". Pan")
+
     async def test_bad_splits_cannot_reach_storage(self):
         for invalid in (
             (), (" \t", *LINES), (LINES[1], LINES[0], *LINES[2:]), (LINES[0], *LINES),

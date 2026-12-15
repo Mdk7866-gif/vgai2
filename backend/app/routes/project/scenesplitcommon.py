@@ -114,11 +114,21 @@ SCENE_SPLIT_SYSTEM_MESSAGE = (
     "- metadata: title, description, and tags, following the YouTube prompt, plus "
     "thumbnail_prompt following the thumbnail prompt. Do not promise income or tell "
     "the viewer to buy or sell unless the script itself does.\n"
-    "- compact_image_prompt: ONE short reusable art-style prefix (medium, line, color, "
-    "light, aspect ratio). No person, room, prop, logo, or caption. It is prepended "
-    "to every scene image prompt, so scene image prompts must NOT restate the style.\n"
-    "- compact_animation_prompt: ONE short reusable motion prefix. No repeated gesture. "
-    "Scene animation prompts must NOT restate it.\n\n"
+    "- Each compact prompt is a reusable multi-line prefix, usually 3–4 concise lines; use more "
+    "if the style needs them and fewer if there is little to say. Preserve the style snapshot's "
+    "important instructions. Use concrete, style-specific safeguards, not generic quality filler. "
+    "Keep both prefixes free of specific people, places, props, logos, captions, and recurring actions. "
+    "Scene prompts must NOT repeat the prefixes.\n"
+    "- compact_image_prompt: describe the medium, rendering, linework, palette, lighting, and "
+    "image aspect ratio as applicable. For styles with visible faces or bodies, prevent unintended "
+    "deformation, doubled features, and extra or fused limbs while keeping intentional stylization. "
+    "For example, if a sitcom cartoon uses dot pupils, use exactly one clean pupil dot per visible "
+    "open eye, with consistent gaze; no duplicate pupil dots or stray marks that read as pupils. "
+    "Do not impose that eye design on a different style or override the reference design.\n"
+    "- compact_animation_prompt: describe the allowed camera and motion, timing, and video aspect ratio. "
+    "Honor locked-camera or stillness rules. Preserve first-frame character identity, silhouettes, "
+    "eye design, and anatomy throughout the shot; where relevant, prevent pupil duplication or drift, "
+    "face warping, flicker, or extra limbs during movement. Put individual gestures in the scene prompt.\n\n"
     "Scene text:\n"
     "- Each scene_text must be one contiguous, verbatim copy from Full script, starting "
     "where the previous scene ended (apart from whitespace between scenes). The scenes "
@@ -200,6 +210,14 @@ def format_characters(characters: list[dict]) -> str:
     return "\n".join(f"- {c['snapshot_name']}: {c['snapshot_description']}" for c in characters)
 
 
+def _with_style_prefix(prefix: str, scene_prompt: str) -> str:
+    prefix, scene_prompt = prefix.strip(), scene_prompt.strip()
+    if not prefix or not scene_prompt:
+        return prefix or scene_prompt
+    separator = " " if prefix.endswith((".", "!", "?")) else ". "
+    return f"{prefix}{separator}{scene_prompt}"
+
+
 async def persist_scene_split(
     project: dict, characters: list[dict], draft: SceneSplitDraft
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -234,9 +252,6 @@ async def persist_scene_split(
     if old_thumbnail_url:
         await delete_media(old_thumbnail_url, resource_type="image")
 
-    compact_image_prompt = draft.compact_image_prompt.strip()
-    compact_animation_prompt = draft.compact_animation_prompt.strip()
-
     character_by_name = {c["snapshot_name"].strip().lower(): c["id"] for c in characters}
 
     scene_rows = [
@@ -244,8 +259,8 @@ async def persist_scene_split(
             "project_id": project["id"],
             "scene_number": i,
             "scene_text": scene_draft.scene_text.strip(),
-            "scene_image_prompt": f"{compact_image_prompt}. {scene_draft.scene_image_prompt.strip()}",
-            "scene_animation_prompt": f"{compact_animation_prompt}. {scene_draft.scene_animation_prompt.strip()}",
+            "scene_image_prompt": _with_style_prefix(draft.compact_image_prompt, scene_draft.scene_image_prompt),
+            "scene_animation_prompt": _with_style_prefix(draft.compact_animation_prompt, scene_draft.scene_animation_prompt),
         }
         # Scene numbers are re-sequenced 1..N here regardless of what the draft
         # contained, so the (project_id, scene_number) unique constraint can't fail.
