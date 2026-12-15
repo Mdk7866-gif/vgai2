@@ -16,6 +16,6 @@ This is `vgai2`, the public creator studio. Creators research or paste a script,
 
 ## Before finishing every task
 
-- Check the diff and run relevant checks. Update the owning guide **in the same task** if behavior, contracts, setup, troubleshooting or conventions changed. Replace obsolete text; no dated appendices, copied code inventories, secrets or customer examples. No documentation churn for unchanged behavior.
+- Check the diff and run the project's own checks directly; do not use `no-mistakes` in this repository. Update the owning guide **in the same task** if behavior, contracts, setup, troubleshooting or conventions changed. Replace obsolete text; no dated appendices, copied code inventories, secrets or customer examples. No documentation churn for unchanged behavior.
 - Update the index when a guide's scope or location changes. Keep this file short. For shared changes follow [the cross-repo checklist](context/shared/database.md); read the sibling's AGENTS before editing there. Keep commits separate.
 - Report checks, context updated (or why none was needed), and any unverified steps. If a sibling is unavailable, state what remains instead of assuming it changed.

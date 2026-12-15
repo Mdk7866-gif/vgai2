@@ -6,6 +6,7 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
+from unicodedata import name as unicode_name
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -389,6 +390,14 @@ def _apply_changes(kind: Kind, draft: dict, response: CharacterChanges) -> tuple
     return updated, diff
 
 
+def _has_non_latin_script(text: str) -> bool:
+    for char in text:
+        char_name = unicode_name(char, "")
+        if char_name.startswith("DEVANAGARI ") or (char.isalpha() and not char_name.startswith("LATIN ")):
+            return True
+    return False
+
+
 async def _edit_draft(kind: Kind, chat: dict, instruction: str, model: str) -> CharacterChanges:
     schema = StyleChanges if kind == "style" else CharacterChanges
     system = (
@@ -398,7 +407,16 @@ async def _edit_draft(kind: Kind, chat: dict, instruction: str, model: str) -> C
         "If clarification is needed, ask in summary and leave fields unchanged. You cannot save assets or generate images. "
     )
     if kind == "style":
-        system += f"Keep fields reusable across multiple scenes. Word limits: {STYLE_WORD_LIMITS}. Never erase required prompts."
+        system += (
+            f"Keep fields reusable across multiple scenes. Word limits: {STYLE_WORD_LIMITS}. Never erase required prompts. "
+            "Understand requests written in any language or script, including Hindi and Romanized Hinglish. "
+            "Use the user's preferred conversation language for the summary or clarification; otherwise match their latest message. "
+            "This applies only to the summary. Write every new or revised style template field in natural English: "
+            "name, description, image and animation prompts, best for, and both YouTube prompts. "
+            "Translate non-English prose into English rather than transliterating it. Render proper names and necessary cultural terms "
+            "in their standard Latin-script spelling and describe any requested non-English or on-screen language in English. "
+            "Do not output Hindi script or Romanized Hinglish in template fields, even if the chat asks for it."
+        )
     else:
         system += (
             f"The description is also the visual brief for editing the attached character sheet (max {MAX_CHARACTER_DESCRIPTION_WORDS} words). "
@@ -413,6 +431,13 @@ async def _edit_draft(kind: Kind, chat: dict, instruction: str, model: str) -> C
     response = await llm.with_structured_output(schema).ainvoke(messages)
     if not isinstance(response, schema) or not response.summary.strip():
         raise HTTPException(status_code=502, detail="The model didn’t return a usable edit.")
+    if kind == "style" and any(
+        _has_non_latin_script(text)
+        for text in response.model_dump(exclude={"summary"}, exclude_none=True).values()
+    ):
+        # Catch unexpected scripts without restricting the chat itself or claiming
+        # script detection can distinguish English from Romanized Hinglish.
+        raise HTTPException(status_code=502, detail="The AI used non-Latin letters in a style field. Please try the edit again.")
     return response
 
 
