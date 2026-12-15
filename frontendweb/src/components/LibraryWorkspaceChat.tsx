@@ -54,9 +54,11 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   const [deleteTarget, setDeleteTarget] = useState<Summary | null>(null);
   const [renaming, setRenaming] = useState<Summary | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [showDraftJump, setShowDraftJump] = useState(false);
   const busy = useRef(false);
   const seen = useRef(0);
   const scroll = useRef<HTMLDivElement>(null);
+  const drafts = useRef<HTMLElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const locked = Boolean(pending || chat?.busy);
   const activeAsset = chat?.assets.find((asset) => asset.id === active) ?? chat?.assets[0];
@@ -73,7 +75,13 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
     const timer = window.setTimeout(() => void loadHistory().catch(() => setError("Couldn't load chats.")), 0);
     return () => window.clearTimeout(timer);
   }, [userId, loadHistory]);
-  useEffect(() => { if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [chat?.messages.length, pending, pastes.length]);
+  useEffect(() => {
+    const region = scroll.current;
+    if (!region) return;
+    region.scrollTop = region.scrollHeight;
+    const timer = window.setTimeout(() => setShowDraftJump(region.scrollTop > 140), 0);
+    return () => window.clearTimeout(timer);
+  }, [chat?.messages.length, pending, pastes.length]);
 
   const perform = useCallback(async (label: string, action: () => Promise<void>) => {
     if (busy.current) return;
@@ -206,7 +214,11 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           if (picked.type.startsWith("image/")) stageImages([picked]);
           else void perform("Attaching style file…", async () => { const current = await ensure(); setChat(await post(`/library-workspaces/${current.id}/attachments`, { revision: current.revision, kind: "style", source: "file", style: parseStyleTemplateImport(await picked.text()) })); });
         }} />
-        <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="relative min-h-0 flex-1">
+        {showDraftJump && chat && !showHistory && <button type="button" className="absolute inset-x-3 top-2 z-10 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs font-semibold text-amber-950 shadow-md dark:border-amber-300/40 dark:bg-amber-950 dark:text-amber-50" onClick={() => { drafts.current?.scrollIntoView({ block: "start", behavior: "smooth" }); drafts.current?.focus({ preventScroll: true }); }}>
+          <span className="min-w-0 truncate">Working drafts{activeAsset ? ` · ${activeAsset.draft.name || "Untitled"}` : ""}</span><span>Back to top</span>
+        </button>}
+        <div ref={scroll} onScroll={(event) => setShowDraftJump(event.currentTarget.scrollTop > 140)} className="h-full overflow-y-auto p-4">
           {!chat && !showHistory && <p className="text-xs leading-relaxed text-slate-500">Drag a style from Style Templates, then characters from Characters. This chat stays open while you switch pages. Paste or drop reference images here, and remove any you added by mistake. A character sheet can be one person in several poses, or several different characters on one sheet.</p>}
           {showHistory && <div className="mb-4 space-y-2">
             <h3 className="text-xs font-bold uppercase text-slate-500">Recent chats</h3>
@@ -228,7 +240,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
             {moreHistory && <button type="button" className={SECONDARY} onClick={() => void loadHistory(historyPage + 1)}>Load older chats</button>}
           </div>}
           {chat && !showHistory && <>
-            <section aria-label="Working drafts" className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-300/40 dark:bg-amber-950/40 dark:text-amber-50">
+            <section ref={drafts} tabIndex={-1} aria-label="Working drafts" className="mb-4 scroll-mt-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-300/40 dark:bg-amber-950/40 dark:text-amber-50">
               <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-200">Working drafts · not chat</p>
               <div className="mb-3 flex gap-2 overflow-x-auto pb-1">{chat.assets.map((asset) => <button type="button" key={asset.id} onClick={() => setActive(asset.id)} className={`shrink-0 rounded-xl border px-2 py-1 text-left text-xs ${asset.kind === "style" ? "border-violet-300 bg-violet-50 text-violet-950 dark:border-violet-300/40 dark:bg-violet-950 dark:text-violet-100" : "border-teal-300 bg-teal-50 text-teal-950 dark:border-teal-300/40 dark:bg-teal-950 dark:text-teal-100"} ${asset.id === activeAsset?.id ? "ring-2 ring-amber-500" : ""}`}>
               <span className="block font-bold uppercase">{asset.kind}</span><span className="block max-w-32 truncate">{String(asset.draft.name || "Untitled")}</span>{asset.dirty && <span className="text-amber-700 dark:text-amber-300">Unsaved</span>}
@@ -253,6 +265,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
             </li>)}</ol>
           </>}
           {pending && <p role="status" className="mt-3 flex items-center gap-2 text-xs text-slate-500"><Loader2 className="size-4 animate-spin" />{pending}</p>}
+        </div>
         </div>
         {(error || notice) && <p role={error ? "alert" : "status"} className={`px-4 text-xs ${error ? "text-red-700" : "text-emerald-700"}`}>{error || notice}</p>}
         <footer className="border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-white/10">
