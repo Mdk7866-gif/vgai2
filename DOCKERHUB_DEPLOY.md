@@ -209,7 +209,7 @@ Certbot checks renewal every 12 hours, and nginx reloads certificates every 6 ho
 You reported the migration and Supabase Auth configuration completed. Confirm they belong to the same Supabase project used by the deployed keys:
 
 - Site URL: `https://vgai2.com`; redirect allowlist: `https://vgai2.com/**`. Retain localhost entries for local development.
-- Migration `004_atomic_razorpay_credit_settlement.sql` applied. Do not import the full database snapshot over your existing database.
+- Verify `004_atomic_razorpay_credit_settlement.sql` before Live payments and `005_first_login_welcome_bonus.sql` before new signups. Both are marked pending in the [migration ledger](../vgai2admin/migration/README.md); confirm the actual target schema. Do not import the full snapshot over an existing database.
 - Razorpay Live: ensure vgai2.com website approval and enable webhook `https://vgai2.com/api/payments/webhook` for `payment.captured` and `payment.failed`, using the same new secret as production.
 - Verify Google login, project creation, /pricing, /about, /terms-and-conditions, /cancellation-refund-policy, /privacy-policy and /contact.
 - Make one intended small live purchase; confirm capture, successful webhook delivery, Payment History and credits added exactly once. This charges real money. A health check alone does not verify payments or AI provider access.

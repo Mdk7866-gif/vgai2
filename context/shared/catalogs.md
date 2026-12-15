@@ -1,0 +1,13 @@
+# Starter catalogs, libraries and snapshots
+
+Three scopes are distinct. An edit in one should not rewrite existing copies in another.
+
+1. **Catalog**: admin `backend/app/routes/defaultcharacters/` and `defaultstyletemplates/` own `default_characters` and `default_style_templates`. Customer `routes/{characters,styletemplates}/defaults.py` exposes published rows only, ordered by `sort_order` then `created_at`. Public browsing needs no login. Authenticated imports look up a published, immutable slug server-side, never trust posted catalog fields. No signup seeding. Admin changes affect subsequent fetches.
+2. **Personal library**: each import creates an independent row and [media copy](media.md). Character sheet required; `best_for` is catalog guidance for characters. A style can have up to three ordered catalog previews (`demo_image_urls`); `demo_image_url` mirrors the first. Only the first preview is copied, falling back to the singular URL for legacy data. Keep customer `IMPORT_MATCH_FIELDS` aligned with `_IMPORTABLE_FIELDS`; copied URLs differ by design. Editing fields can remove the derived In library badge. Duplicate imports are allowed.
+3. **Project**: customer `routes/project/projectcrud.py` copies character details and sheets into `project_characters`. Style fields become `projects.snapshot_styletemplate_*` including ratio, density and packaging prompts, not `best_for` or the demo image. Generation reads these snapshots. A project-only edit must not alter a library, catalog or other project. Scene characters reference project character IDs.
+
+**Defaults:** multiple default characters are allowed; importing a starter character does not make it default. The first starter style imported into an empty style library becomes default. At most one default style per user (`idx_user_default_style` partial unique index). Clear the previous default on the server and mirror the change in the UI. New projects snapshot all defaults.
+
+**Limits to keep aligned:** character description/generated sheet prompt 500 words; style image prompt 500, motion 300, description and each YouTube prompt 150. One picker sets both ratios (16:9 or 9:16). Check customer schemas/forms, project editors, portable import, both apps' AI drafting/truncation and admin catalog and per-user editors. Not every limit is enforced by every API or the database. See the [authoring brief](../../styletemplate_context.md) when changing visible fields.
+
+**Verify:** an unpublished slug is neither listed nor importable; changing/deleting the original doesn't break a copy. Test changing defaults in both apps.

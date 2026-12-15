@@ -1,6 +1,6 @@
 -- ======================================
 -- vgAI Database Schema
--- Generated from vgaidatabase.dbml
+-- Canonical schema snapshot for vgai2 and vgai2admin (fresh setup only).
 -- Run this in the Supabase SQL Editor (SQL Editor -> New query -> paste -> Run)
 -- ======================================
 
@@ -148,9 +148,6 @@ create table style_templates (
   -- a large library is scannable visually rather than by prompt text.
   best_for text,
   demo_image_url text,
-  -- Ordered catalog gallery (maximum three). The first URL remains in
-  -- demo_image_url and is the sole preview copied when a user imports.
-  demo_image_urls jsonb not null default '[]'::jsonb,
 
   created_at timestamp not null default now(),
   updated_at timestamp not null default now()
@@ -345,11 +342,8 @@ create table credit_topups (
 -- ==========================
 -- vgai2admin (shared DB)
 -- ==========================
--- These four tables are written by the vgai2admin portal, which runs against
--- this same Supabase project. Two of them are read by *this* app at runtime:
--- access_control_list / access_system_settings gate who may sign in and keep
--- using vgAI, and default_style_templates backs GET /styletemplates/defaults.
--- See vgai2admin/README.md for the full design.
+-- Both applications use these tables. See context/shared/ for the access,
+-- grant, catalog and support contracts and ../vgai2admin/migration/ for upgrades.
 
 -- One table for both email lists rather than separate allowed_users /
 -- restricted_users tables -- identical columns and CRUD, and one admin popup
@@ -461,6 +455,8 @@ create table default_style_templates (
 
   best_for text,
   demo_image_url text,
+  -- Ordered catalog gallery; only the first preview is copied on import.
+  demo_image_urls jsonb not null default '[]'::jsonb,
 
   is_published boolean not null default true,
   sort_order int not null default 0,

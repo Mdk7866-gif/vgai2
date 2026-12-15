@@ -1,42 +1,42 @@
 # Quick deployment update — vgAI2
 
-Use this after you make code changes on your Windows computer and want them live at https://vgai2.com.
+For authorized updates to an existing deployment. Read [the EC2 runbook](DOCKERHUB_DEPLOY.md) first. Never include the admin portal.
 
-## 1. Check and commit the code on Windows
+## 1. Check and commit the code in Ubuntu/WSL
 
-```powershell
-Set-Location 'C:\Users\ASUS\OneDrive\Desktop\vgai2'
+```bash
+cd ~/projects/other_websites/vgai2
 git status
-git add <the-files-you-changed>
+git add -p
+git diff --cached --stat
 git commit -m "Describe the change"
 git push origin main
 ```
 
 Do not add `.env`, `backend/.env`, or `frontendweb/.env.local`.
 
-## 2. Build and push new Docker images on Windows
+Stage any intended new files explicitly (`git add -p` skips untracked files) before committing.
 
-Start Docker Desktop first. When asked, enter the two **public** values from `frontendweb/.env.local`. Do not enter the Supabase service-role key or any backend secret.
+## 2. Build and push Docker images from WSL
 
-```powershell
-Set-Location 'C:\Users\ASUS\OneDrive\Desktop\vgai2'
+Use Bash with a working Docker daemon. Provide only production **public** values, never service-role keys or backend secrets.
+
+```bash
+(
+set -eu
+cd ~/projects/other_websites/vgai2
 docker login --username mdk7866
-
-$vgaiPublicUrl = Read-Host 'NEXT_PUBLIC_SUPABASE_URL'
-$vgaiPublicKey = Read-Host 'NEXT_PUBLIC_SUPABASE_ANON_KEY'
-
+read -rp 'NEXT_PUBLIC_SUPABASE_URL: ' vgaiPublicUrl
+read -rp 'NEXT_PUBLIC_SUPABASE_ANON_KEY: ' vgaiPublicKey
 docker build --platform linux/amd64 -t mdk7866/vgai2-backend:latest ./backend
-if ($LASTEXITCODE -ne 0) { throw 'Backend build failed' }
-
-docker build --platform linux/amd64 -t mdk7866/vgai2-frontend:latest `
-  --build-arg "NEXT_PUBLIC_SUPABASE_URL=$vgaiPublicUrl" `
-  --build-arg "NEXT_PUBLIC_SUPABASE_ANON_KEY=$vgaiPublicKey" `
-  --build-arg "NEXT_PUBLIC_BACKEND_URL=/api" `
+docker build --platform linux/amd64 -t mdk7866/vgai2-frontend:latest \
+  --build-arg "NEXT_PUBLIC_SUPABASE_URL=$vgaiPublicUrl" \
+  --build-arg "NEXT_PUBLIC_SUPABASE_ANON_KEY=$vgaiPublicKey" \
+  --build-arg "NEXT_PUBLIC_BACKEND_URL=/api" \
   ./frontendweb
-if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed' }
-
 docker push mdk7866/vgai2-backend:latest
 docker push mdk7866/vgai2-frontend:latest
+)
 ```
 
 If you changed only backend files, build and push only `vgai2-backend`. If you changed only frontend files, build and push only `vgai2-frontend`. Changes to nginx, `compose.deploy.yaml`, or deployment documentation need `git pull` on EC2 but do not require an application image rebuild.

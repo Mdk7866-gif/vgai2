@@ -87,7 +87,7 @@ class ProjectUpdate(BaseModel):
     "Currently applied" card, reusing EditStyleTemplateCardPopUp.tsx in its
     project-scoped variant) without touching the original style_templates row
     or any other project that imported the same template — that's the entire
-    point of snapshotting per vgaidatabase.dbml. Deliberately no endpoint
+    point of snapshotting per vgaidatabase.sql. Deliberately no endpoint
     writes these back onto style_templates; this is a one-way, project-local
     edit only.
     """

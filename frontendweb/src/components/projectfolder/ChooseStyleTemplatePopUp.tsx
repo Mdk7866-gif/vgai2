@@ -17,7 +17,7 @@ interface ChooseStyleTemplatePopUpProps {
    * applied" section below reads every snapshot_styletemplate_* field
    * directly off this so it keeps rendering correctly even after the source
    * template has been deleted from the user's library (snapshots are a real
-   * copy, per vgaidatabase.dbml — see CLAUDE.md's snapshotting-pattern note). */
+   * copy; see context/shared/catalogs.md for snapshot rules). */
   project: Project;
   onImported: (project: Project) => void;
 }

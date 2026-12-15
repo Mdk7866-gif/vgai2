@@ -43,7 +43,7 @@ interface EditStyleTemplateCardPopUpProps {
    * one project's snapshot_styletemplate_* columns instead (opened from
    * ChooseStyleTemplatePopUp.tsx's "Currently applied" card) — there's no
    * `is_default` concept for a single project's own copy, and the snapshot
-   * has no best_for/demo_image_url columns at all (see vgaidatabase.dbml),
+   * has no best_for/demo_image_url columns at all (see vgaidatabase.sql),
    * so both are hidden in this scope rather than submitted and silently
    * dropped. */
   scope?: "library" | "project";

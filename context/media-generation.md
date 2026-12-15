@@ -1,0 +1,18 @@
+# Scene media lifecycle
+
+Server paths below are in `backend/app/routes/project/`. UI: `frontendweb/src/components/projectfolder/SceneCard.tsx`, `VideoMetaDataCard.tsx` and the [workspace page](workspace.md).
+
+## Distinguish intent
+
+- First generation or **Generate edit** uses `imagegeneration.py` → `generate_and_save` with the saved prompt. An edited prompt must not trigger an extra rewrite or its fee.
+- **Regenerate** on an existing image with an unchanged prompt uses `imageregeneration.py` → `regenerate_and_save`. Rewrite both prompts while preserving style, then generate from the new text. A hand edit can separately offer `sync_animation_prompt`; don't charge for sync without confirmation. Avoid duplicate blur prompts during other actions.
+- `generate_thumbnail_and_save` uses the saved project thumbnail prompt. `animationgeneration.py` requires a scene image and animation prompt. See [AI routing](ai-providers.md) and [charges](billing.md).
+- Manual scene uploads and asset deletion use `generatedscenecard.py`, not AI routes. Reject conflicts with in-progress generation. Replacing existing media is destructive; preserve the UI warning. Preserve [Cloudinary ownership](shared/media.md).
+
+## Concurrency and cancellation
+
+`_start_generation` sets a fresh token. `_finish_generation` conditionally writes only if it still matches. Cancel invalidates the token; browser abort alone cannot stop provider work. Discard and delete stale uploads instead of overwriting a newer result. Keep the previous successful asset until its generated replacement is saved. Thumbnail generation has a project-level token. Video polling also checks disconnects. Do not mistake cancellation for a refundable provider failure.
+
+The workspace owns a shared five-slot image pool for bulk and individual actions. Bulk targets missing images, reports progress from the existing count, pauses between batches and stops after consecutive failures. Inspect `BULK_IMAGE_*` constants for timing. Stop aborts active requests and calls the cancellation endpoint. Manual image mode instead hands over copyable prompts and character sheets for Meta AI; there is no result parser.
+
+**Verify:** mock success, failure, cancellation followed by quick retry, a late stale upload, edited vs unchanged prompts, and a full slot pool. Assert saved URLs, deletion targets and credit effects, not just button labels.

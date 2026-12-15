@@ -1,10 +1,10 @@
-# vgAI Style Template Context
+# vgAI2 Style Template Context
 
-This document explains how to design a style template for vgAI. Give this file to ChatGPT, Gemini, Claude, or another assistant before asking it to create values for a new style template.
+This document explains how to design a style template for vgAI2. Give this file to ChatGPT, Gemini, Claude, or another assistant before asking it to create values for a new style template.
 
 ## What a style template does
 
-A style template is a reusable visual-production brief. The user writes a script, vgAI breaks it into scenes, and each scene uses the template's image and animation instructions. The template should describe a consistent visual language, while the scene itself supplies the changing subject, action, location, and story.
+A style template is a reusable visual-production brief. The user writes a script, vgAI2 breaks it into scenes, and each scene uses the template's image and animation instructions. The template should describe a consistent visual language, while the scene itself supplies the changing subject, action, location, and story.
 
 The style prompt must describe **how the scene should look**, not one fixed scene. Do not put a single story, named protagonist, or one permanent location into the template unless every future scene needs it.
 
@@ -24,12 +24,12 @@ The style prompt must describe **how the scene should look**, not one fixed scen
 
 | Form label | Suggested data key | What to provide |
 |---|---|---|
-| Description | `description` | A concise explanation of the visual result and the type of content it suits. Maximum 150 words. |
+| Description | `description` | Scene-splitting instructions, including the desired look and optional opening and later pacing ranges. These override density targets, not whole-sentence boundaries. Maximum 150 words. |
 | Best For | `best_for` | Optional comma-separated topics or use cases. Example: `Hindi psychology, history, self-improvement, strategy`. |
 | Demo Image | `demo_image_url` / uploaded image | Optional preview image. It can be a URL, an uploaded sample, or an image generated from the Image Prompt. Never include a watermark or another channel's logo. |
 | Scene Density | `scene_density` | Controls how densely the script is represented by scenes. `Small` is useful when you want frequent, focused visuals; choose the available option that matches the desired pacing. |
 | YouTube Title/Description/Tags Prompt | `youtube_title_description_tags_prompt` | Optional instructions for generating YouTube metadata. Maximum 150 words. |
-| YouTube Thumbnail Prompt | `youtube_thumbnail_prompt` | Optional instructions for generating a thumbnail image. Maximum 150 words. |
+| YouTube Thumbnail Prompt | `youtube_thumbnail_image_prompt` | Optional instructions for generating a thumbnail image. Maximum 150 words. |
 
 The exact backend property names can be checked in the current `styletemplate.py` schema if they differ from the suggested keys above. The visible form labels are authoritative for what the user must fill in.
 
@@ -76,7 +76,7 @@ This is a visual direction, not a requirement for every future template. A new t
 
 Copy the following instruction together with this document:
 
-> Read `styletemplate_context.md`. I want to create a new vgAI style template. Ask me for the intended audience, content niche, reference images or artists, aspect ratio, desired medium, color palette, lighting, recurring subjects, camera/composition preferences, animation behavior, and unwanted artifacts. Then return copy-ready values for every field in the vgAI form: Name, Image Prompt, Animation Prompt, Aspect Ratio, whether to mark it as default, Description, Best For, Demo Image recommendation, Scene Density, YouTube Title/Description/Tags Prompt, and YouTube Thumbnail Prompt. Keep every field within the form's word limit. Make the Image Prompt reusable across many different scenes instead of describing one fixed image. Do not include logos, watermarks, subtitles, or copyrighted channel branding unless I explicitly provide permission and an asset.
+> Read `styletemplate_context.md`. I want to create a new vgAI2 style template. Ask me for the intended audience, content niche, reference images or artists, aspect ratio, desired medium, color palette, lighting, recurring subjects, camera/composition preferences, animation behavior, and unwanted artifacts. Then return copy-ready values for every field in the vgAI2 form: Name, Image Prompt, Animation Prompt, Aspect Ratio, whether to mark it as default, Description, Best For, Demo Image recommendation, Scene Density, YouTube Title/Description/Tags Prompt, and YouTube Thumbnail Prompt. Keep every field within the form's word limit. Make the Image Prompt reusable across many different scenes instead of describing one fixed image. Do not include logos, watermarks, subtitles, or copyrighted channel branding unless I explicitly provide permission and an asset.
 
 ## Quality checklist before saving
 

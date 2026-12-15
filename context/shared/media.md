@@ -1,0 +1,17 @@
+# Cloudinary ownership and cleanup
+
+Both `backend/app/cloudinary.py` modules use the same `CLOUDINARY_FOLDER_NAME` root. Pass relative paths to helpers. The folder identifies the cleanup boundary; a URL alone is not proof of ownership.
+
+| Under the root | Scope |
+|---|---|
+| `default_characters/`, `default_style_templates/` | Product-wide starter assets written by admin. |
+| `contacts/` | Customer support uploads, possibly signed out. Admin triage owns deletion. |
+| `<user_id>/characters/`, `<user_id>/style_templates/` | Personal library sheets and previews, including independent starter imports. |
+| `<user_id>/<project_id>/project_characters/` | Independent project sheets created at import, default snapshot or replacement. |
+| `<user_id>/<project_id>/scene_images/`, `scene_animation/`, `thumbnail_image/` | Scene and thumbnail assets owned by that project. |
+
+- Customer `copy_image_from_url` makes a **real copy** for catalog → library and character library → project. Copying a URL string doesn't protect downstream assets. A pasted external preview is not an owned upload.
+- Retain `_owns_*` guards for shared, external or legacy paths. Use the correct image/video resource type. Delete only the intended superseded asset after a generated replacement is safely saved. If the generation token no longer matches, delete the new orphan, not the current asset. `delete_media` is best effort; storage and Postgres are not a single transaction.
+- Re-splitting removes old scene media and the thumbnail, not project characters. Project deletion uses `delete_project_media` scoped to the user's project prefix, never the entire user folder. Contact deletion checks `_owns_screenshot`.
+
+**Verify with fake URLs and mocked storage:** delete or replace a catalog source, then the library source. Existing project copies must remain. Include wrong-owner paths and provider failure cases.
