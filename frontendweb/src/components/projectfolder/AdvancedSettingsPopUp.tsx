@@ -18,18 +18,18 @@ interface AdvancedSettingsPopUpProps {
 }
 
 const LLM_OPTIONS: { id: LlmModelTier; label: string; description: string }[] = [
-  { id: "base", label: "Base", description: "GPT-5.6 Luna — fast, cost-efficient scene splitting for most scripts." },
-  { id: "pro", label: "Pro", description: "GPT-5.6 Terra — stronger reasoning for long or complex scripts." },
+  { id: "base", label: "Base", description: "GPT-6 Luna — fast, cost-efficient scene splitting for most scripts." },
+  { id: "pro", label: "Pro", description: "GPT-6.2 Sol — stronger reasoning for long or complex scripts." },
 ];
 
 const IMAGE_OPTIONS: { id: ImageModelTier; label: string; description: string; cost: number }[] = [
-  { id: "base", label: "Base", description: "GPT Image 2.5 Flare, low quality.", cost: 4 },
-  { id: "pro", label: "Pro", description: "GPT Image 2.5 Sunburst, high quality.", cost: 20 },
+  { id: "base", label: "Base", description: "GPT Image 2.6 Flare, low quality.", cost: 4 },
+  { id: "pro", label: "Pro", description: "GPT Image 2.6 Sunburst, high quality.", cost: 20 },
 ];
 
 const ANIMATION_OPTIONS: { id: AnimationModelTier; label: string; description: string; cost: number }[] = [
-  { id: "base", label: "Base", description: "Wan 2.6, image-to-video, ~5s clip.", cost: 20 },
-  { id: "pro", label: "Pro", description: "Veo 3.1 Lite, image-to-video, ~6s clip.", cost: 40 },
+  { id: "base", label: "Base", description: "Grok Imagine Video 1.5 Lite, image-to-video, 5s clip.", cost: 20 },
+  { id: "pro", label: "Pro", description: "HappyWan, image-to-video, 6s clip.", cost: 40 },
 ];
 
 function OptionCard({

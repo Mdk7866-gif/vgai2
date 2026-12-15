@@ -8,7 +8,7 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # https://openrouter.ai/anthropic) — used by app/routes/scriptgenerationtemplate/
 # viralscripttopicresearch.py for the two AI calls behind /generate_script.
 PERPLEXITY_RESEARCH_MODEL = "perplexity/sonar-pro"
-CLAUDE_SCRIPT_MODEL = "anthropic/claude-sonnet-5"
+CLAUDE_SCRIPT_MODEL = "anthropic/claude-sonnet-5.5"
 
 
 def get_openrouter_chat_model(model: str, temperature: float = 0.7) -> ChatOpenAI:

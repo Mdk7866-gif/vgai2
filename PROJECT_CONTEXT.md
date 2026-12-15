@@ -22,7 +22,11 @@ Project names are renamed only inside their workspace; Sidebar project rows navi
 
 Character descriptions have a uniform 500-word maximum: manual create/update and AI-generation input reject longer text, while the generated image prompt is instructed and hard-capped to 500 words before image generation and later acceptance as the saved description. Style-template image prompts allow 500 words and animation prompts allow 300 words; the editor, JSON import validation, AI drafting/truncation, demo-image request, and backend create/update validation use the same ceilings. Generated Script cards likewise show and enforce a 300-word Topic Description limit in both the browser and `GeneratedScriptUpdate` API.
 
-OpenAI text-model mapping uses `gpt-6-luna` at medium reasoning effort for Base automatic scene splitting and low reasoning effort for character-sheet prompt drafting, style-template drafting, and scene-prompt rewrites. Pro automatic scene splitting uses `gpt-6-sol` at medium reasoning effort. The shared constants are in `backend/app/openai_client.py`; all of these routes consume those constants rather than hard-coding a model.
+OpenAI text-model mapping uses `gpt-6-luna` at medium reasoning effort for Base automatic scene splitting and low reasoning effort for character-sheet prompt drafting, style-template drafting, and scene-prompt rewrites. Pro automatic scene splitting uses `gpt-6.2-sol` at medium reasoning effort. OpenAI image generation uses `gpt-image-2.6-flare` at low quality for Base and `gpt-image-2.6-sunburst` at high quality for Pro. This applies to project images, thumbnails, and character sheets; style-template demo images use Flare. The customer backend's shared constants are in `backend/app/openai_client.py`; routes use those constants rather than hard-coding model IDs.
+
+Script generation and feedback-driven Improvise rewrites use `anthropic/claude-sonnet-5.5` via OpenRouter. Topic research still uses `perplexity/sonar-pro`.
+
+Scene animation uses OpenRouter's Video API: Base is `x-ai/grok-imagine-video-1.5-lite` (5 seconds, 20 credits) and Pro is `alibaba/happywan` (6 seconds, 40 credits). Both animate an existing scene image as the first frame in 16:9 or 9:16.
 
 `vgai2admin/migration/006_generated_script_topic_word_limit.sql` has been applied manually in the shared Supabase SQL Editor. It widened `generated_scripts.topic_name` from 300 characters to `text`, which is required for the 300-word rule.
 
@@ -228,8 +232,8 @@ layer above them.
 ## 7. Standing rules for anyone working on this
 
 1. **Don't assume a feature exists because it's documented.** Both READMEs
-   describe intended behavior and have drifted from the code (vgAI's still names
-   Gemini for flows that now use OpenAI). Each `AGENTS.md` tracks what is real —
+   describe intended behavior and can drift from the code. Each `AGENTS.md`
+   tracks what is implemented —
    check the actual route/component first.
 2. **When a task spans both repos, say so and do both halves** — or flag the
    missing half clearly. Shipping only the admin side changes rows and nothing

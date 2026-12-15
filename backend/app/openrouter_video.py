@@ -12,8 +12,8 @@ from app.openrouter_client import OPENROUTER_BASE_URL
 # OpenRouter (https://openrouter.ai/docs/guides/overview/multimodal/video-generation),
 # through OpenRouter's video API, rather than a direct provider SDK, so the
 # job submission and polling flow stays consistent with the rest of the app.
-ANIMATION_BASE_MODEL = "alibaba/wan-2.6"
-ANIMATION_PRO_MODEL = "google/veo-3.1-lite"
+ANIMATION_BASE_MODEL = "x-ai/grok-imagine-video-1.5-lite"
+ANIMATION_PRO_MODEL = "alibaba/happywan"
 ANIMATION_BASE_DURATION_SECONDS = 5
 ANIMATION_PRO_DURATION_SECONDS = 6
 
@@ -29,6 +29,9 @@ VIDEO_SUCCESS_STATES = ("completed", "succeeded")
 # the fetch must not throw the whole generation away — see _download_video().
 VIDEO_DOWNLOAD_ATTEMPTS = 3
 
+_API_BASE = httpx.URL(f"{OPENROUTER_BASE_URL}/")
+_API_ORIGIN = (_API_BASE.scheme, _API_BASE.host, _API_BASE.port)
+
 _HEADERS = {
     "Authorization": f"Bearer {settings.OPENROUTER_PAID_API_KEY}",
     "Content-Type": "application/json",
@@ -41,28 +44,23 @@ class OpenRouterVideoGenerationCancelled(Exception):
     """Raised when the client disconnects while a video job is still polling."""
 
 
+def _is_openrouter_url(url: httpx.URL) -> bool:
+    return (url.scheme, url.host, url.port) == _API_ORIGIN
+
+
 async def _download_video(client: httpx.AsyncClient, url: str) -> bytes:
-    """Fetches a finished clip from OpenRouter's `/videos/{id}/content` endpoint.
-
-    Two non-obvious requirements, both learned the hard way (a missing auth header
-    here 401s *after* the provider has already generated and billed the clip):
-
-    1. The URL in `unsigned_urls` is an authenticated API endpoint despite the
-       "unsigned" name — it needs the same bearer token as every other call.
-    2. It redirects to object storage, which rejects a forwarded Authorization
-       header. So don't auto-follow: send the token to OpenRouter only, then
-       follow the redirect bare. This mirrors curl's default `-L` behavior of
-       dropping auth on a cross-host hop.
-    """
+    """Fetch a finished clip without sending the API key to object storage."""
+    content_url = _API_BASE.join(url)
+    headers = _HEADERS if _is_openrouter_url(content_url) else None
     last_error: Exception | None = None
     for attempt in range(VIDEO_DOWNLOAD_ATTEMPTS):
         try:
-            response = await client.get(url, headers=_HEADERS, follow_redirects=False)
+            response = await client.get(content_url, headers=headers, follow_redirects=False)
             if response.is_redirect:
                 location = response.headers.get("location")
                 if not location:
                     raise RuntimeError("Video download redirected without a target.")
-                response = await client.get(location, follow_redirects=True)
+                response = await client.get(content_url.join(location), follow_redirects=True)
             response.raise_for_status()
             return response.content
         except Exception as e:
@@ -88,8 +86,7 @@ async def generate_video_from_image_url(
     first frame (no need to download/re-upload it), then polls the returned
     polling_url, checking `request.is_disconnected()` between polls so
     animationgeneration.py can bail out (raising OpenRouterVideoGenerationCancelled)
-    without saving or charging credits if the user cancels — the one generation
-    path in this app where that's worth doing, since a clip can take minutes.
+    without saving if the user cancels. Credits are already reserved by the route.
     """
     async with httpx.AsyncClient(timeout=60.0) as client:
         create_response = await client.post(
@@ -107,7 +104,9 @@ async def generate_video_from_image_url(
         )
         create_response.raise_for_status()
         job = create_response.json()
-        polling_url = job.get("polling_url") or f"{OPENROUTER_BASE_URL}/videos/{job['id']}"
+        polling_url = _API_BASE.join(job.get("polling_url") or f"videos/{job['id']}")
+        if not _is_openrouter_url(polling_url):
+            raise RuntimeError("OpenRouter returned an unexpected video polling URL.")
 
         elapsed = 0
         status = job.get("status")

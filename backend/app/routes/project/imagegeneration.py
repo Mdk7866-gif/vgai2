@@ -27,8 +27,7 @@ from app.supabase import supabase
 
 router = APIRouter(prefix="/projects/image", tags=["projects-image"])
 
-# "base" -> GPT Image 2.5 Flare quality="low"; "pro" -> GPT Image 2.5
-# Sunburst quality="high". The credit tiers remain the established product prices.
+# The Base model uses quality="low"; the Pro model uses quality="high".
 IMAGE_BASE_CREDIT_COST = 4
 IMAGE_PRO_CREDIT_COST = 20
 
@@ -40,7 +39,7 @@ IMAGE_PRO_CREDIT_COST = 20
 # reserved since this still tracks as real project-scoped usage.
 SCENES_PER_CREDIT_MANUAL = 5
 
-# GPT Image 2.5 requires both edges to be multiples of 16 — same reasoning as
+# The image API requires both edges to be multiples of 16 — same reasoning as
 # characters/generatecharacter.py's SHEET_IMAGE_SIZE.
 IMAGE_SIZE_BY_ASPECT_RATIO = {"16:9": "1792x1008", "9:16": "1008x1792"}
 DEFAULT_IMAGE_SIZE = "1792x1008"

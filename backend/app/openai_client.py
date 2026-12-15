@@ -7,7 +7,7 @@ from app.config import settings
 # AsyncOpenAI Images API because it supports the multi-reference edit payloads
 # this app needs.
 OPENAI_TEXT_MODEL = "gpt-6-luna"
-OPENAI_PRO_SCENE_SPLIT_MODEL = "gpt-6-sol"
+OPENAI_PRO_SCENE_SPLIT_MODEL = "gpt-6.2-sol"
 
 # Explicitly set every OpenAI text route's reasoning level rather than relying
 # on the API default. Base scene splitting gets more reasoning without raising
@@ -16,8 +16,8 @@ OPENAI_TEXT_REASONING_EFFORT = "low"
 OPENAI_BASE_SCENE_SPLIT_REASONING_EFFORT = "medium"
 OPENAI_PRO_SCENE_SPLIT_REASONING_EFFORT = "medium"
 
-OPENAI_IMAGE_BASE_MODEL = "gpt-image-2.5-flare"
-OPENAI_IMAGE_PRO_MODEL = "gpt-image-2.5-sunburst"
+OPENAI_IMAGE_BASE_MODEL = "gpt-image-2.6-flare"
+OPENAI_IMAGE_PRO_MODEL = "gpt-image-2.6-sunburst"
 
 
 def get_openai_client() -> AsyncOpenAI | None:

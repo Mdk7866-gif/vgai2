@@ -24,8 +24,7 @@ from app.schemas.scene import GenerateSceneAnimationRequest, GenerateSceneAnimat
 
 router = APIRouter(prefix="/projects/animation", tags=["projects-animation"])
 
-# "base" -> Wan 2.6, 5s clip; "pro" -> Veo 3.1 Lite, 6s clip — same base/pro
-# tier shape as image_model_id, resolved via _model_and_cost() below.
+# The Base and Pro prices are independent of the OpenRouter model mapping.
 ANIMATION_BASE_CREDIT_COST = 20
 ANIMATION_PRO_CREDIT_COST = 40
 DEFAULT_VIDEO_ASPECT_RATIO = "16:9"

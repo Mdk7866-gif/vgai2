@@ -24,11 +24,10 @@ from app.schemas.character import (
 router = APIRouter(prefix="/characters", tags=["characters"])
 
 # Miscellaneous-spend cost of one "Generate Character Sheet" attempt.
-# "Pro" uses GPT Image 2.5 Sunburst; Base uses GPT Image 2.5 Flare.
 GENERATE_CREDIT_COST = 4
 GENERATE_PRO_CREDIT_COST = 20
 
-# GPT Image 2.5 requires both edges to be multiples of 16. 1792x1008 = 16*112 x 16*63,
+# The image API requires both edges to be multiples of 16. 1792x1008 = 16*112 x 16*63,
 # and 112:63 reduces to exactly 16:9 (unlike the legacy 1792x1024 DALL-E-3 size, which is 1.75:1).
 SHEET_IMAGE_SIZE = "1792x1008"
 
@@ -94,7 +93,7 @@ async def _build_character_prompt(
 
     prompt_text = response.content if isinstance(response.content, str) else str(response.content)
     # The accepted prompt becomes the saved character description, whose manual
-    # form has the same 300-word ceiling. Prompting alone is not enforcement.
+    # form uses the same limit. Prompting alone is not enforcement.
     return _truncate_words(prompt_text.strip(), MAX_CHARACTER_DESCRIPTION_WORDS)
 
 
@@ -144,8 +143,8 @@ async def generate_character_sheet(
     user accepts it, the frontend re-submits it as a file to POST /characters/create,
     which does the actual Cloudinary upload + characters row insert.
 
-    `pro=true` generates with GPT Image 2.5 Sunburst at quality="high" instead
-    of GPT Image 2.5 Flare at quality="low", for
+    `pro=true` generates with the Pro image model at quality="high" instead
+    of the Base image model at quality="low", for
     GENERATE_PRO_CREDIT_COST credits instead of GENERATE_CREDIT_COST.
     """
     if openai_client is None:
