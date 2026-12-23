@@ -10,6 +10,7 @@
 ## Session and configuration
 
 - Google OAuth is client-side. `AuthContext` syncs the account through `POST /users/sync`; `GET /users/me` refreshes profile/balance. Successful OAuth alone does not establish product access.
+- `authFetch` shares a token refresh across requests rejected with the same invalid-session token and retries each replayable request once with a new token for the same user. Only the auth dependency's pre-handler token rejection triggers a retry; revoked access is still a 403, and Supabase verification outages return 503 rather than looking like expired logins.
 - Keep `backend/app/config.py`, `backend/env.example` and deployment `.env.example` aligned when settings change. Local process files and production configuration are distinct. Never log keys, bearer headers or raw payment payloads.
 - Widespread bare 404s after sign-in? Check `NEXT_PUBLIC_BACKEND_URL`, CORS and which API owns `/health` and `/openapi.json`. Admin serves `/admin/*`, not customer routes. Production nginx strips `/api/`; local FastAPI paths have no `/api` prefix. See [setup](../README.md).
 

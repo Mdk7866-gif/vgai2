@@ -1,10 +1,12 @@
 import base64
+import logging
 import math
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+from openai import APIStatusError
 from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
@@ -26,6 +28,7 @@ from app.schemas.scene import (
 from app.supabase import supabase
 
 router = APIRouter(prefix="/projects/image", tags=["projects-image"])
+logger = logging.getLogger(__name__)
 
 # The Base model uses quality="low"; the Pro model uses quality="high".
 IMAGE_BASE_CREDIT_COST = 4
@@ -54,17 +57,26 @@ def _image_size_for(aspect_ratio: str | None) -> str:
     return IMAGE_SIZE_BY_ASPECT_RATIO.get(aspect_ratio or "", DEFAULT_IMAGE_SIZE)
 
 
-def _model_quality_and_cost(image_model_id: str) -> tuple[str, str, int]:
+def _model_quality_and_cost(image_model_id: str) -> tuple[str, Literal["low", "high"], int]:
     if image_model_id == "pro":
         return OPENAI_IMAGE_PRO_MODEL, "high", IMAGE_PRO_CREDIT_COST
     return OPENAI_IMAGE_BASE_MODEL, "low", IMAGE_BASE_CREDIT_COST
 
 
-async def _download(url: str) -> bytes:
+async def _download_reference(url: str, index: int) -> tuple[str, bytes, str]:
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.get(url)
         response.raise_for_status()
-        return response.content
+    mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if mime in {"", "application/octet-stream"}:
+        mime = "image/png"  # legacy fallback for responses without an image type
+    extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}.get(mime)
+    if not extension:
+        raise HTTPException(
+            status_code=502,
+            detail="A character reference is not a PNG, JPEG or WebP image. Replace that character sheet before retrying.",
+        )
+    return f"ref_{index}.{extension}", response.content, mime
 
 
 def _guard_scene_prompt(prompt: str, has_references: bool) -> str:
@@ -83,7 +95,7 @@ def _guard_scene_prompt(prompt: str, has_references: bool) -> str:
 
 
 async def _generate_image_bytes(
-    prompt: str, reference_urls: list[str], size: str, model: str, quality: str
+    prompt: str, reference_urls: list[str], size: str, model: str, quality: Literal["low", "high"]
 ) -> bytes:
     """Generates one image, referencing character sheets via a multi-image edit
     call when any are given, or a plain generate call otherwise."""
@@ -92,10 +104,19 @@ async def _generate_image_bytes(
         raise HTTPException(status_code=500, detail="OpenAI is not configured on the backend.")
 
     try:
-        if reference_urls:
-            references = [
-                (f"ref_{i}.png", await _download(url), "image/png") for i, url in enumerate(reference_urls)
-            ]
+        references = [
+            await _download_reference(url, i) for i, url in enumerate(reference_urls)
+        ]
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        logger.warning("Image reference download failed: %s (status=%s)", type(exc).__name__, status)
+        raise HTTPException(
+            status_code=502,
+            detail="Could not load a character reference image. Try again, or check the character sheet if this keeps happening.",
+        ) from exc
+
+    try:
+        if references:
             result = await openai_client.images.edit(
                 model=model, image=references, prompt=prompt, size=size, quality=quality
             )
@@ -103,15 +124,36 @@ async def _generate_image_bytes(
             result = await openai_client.images.generate(
                 model=model, prompt=prompt, size=size, quality=quality
             )
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to generate image: {e}")
+    except APIStatusError as exc:
+        # Keep raw provider errors (which may contain request data) out of responses and logs.
+        logger.warning(
+            "Image provider rejected request: model=%s status=%s request_id=%s",
+            model, exc.status_code, exc.request_id,
+        )
+        detail = "The image provider is temporarily unavailable. Please try again shortly."
+        if exc.code in {"moderation_blocked", "content_policy_violation"}:
+            detail = "The image provider rejected the content. Review the image prompt and any character references before retrying."
+        elif exc.status_code == 429:
+            detail = "The image provider hit a usage limit. Wait a moment before retrying."
+        elif exc.status_code in {401, 403, 404}:
+            detail = "The image service could not access the selected model. This is not a problem with your vgAI2 login."
+        elif exc.status_code in {400, 413, 422}:
+            detail = "The image provider rejected the request. Check the prompt and any character references before retrying."
+        raise HTTPException(status_code=502, detail=detail) from exc
+    except Exception as exc:
+        logger.warning("Image provider call failed: model=%s error=%s", model, type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail="The image provider did not respond successfully. Please try again shortly."
+        ) from exc
 
     if not result.data or not result.data[0].b64_json:
-        raise HTTPException(status_code=502, detail="Image generation returned no image.")
+        raise HTTPException(status_code=502, detail="Image generation returned no image. Please try again.")
 
-    return base64.b64decode(result.data[0].b64_json)
+    try:
+        return base64.b64decode(result.data[0].b64_json, validate=True)
+    except ValueError as exc:
+        logger.warning("Image provider returned invalid base64: model=%s", model)
+        raise HTTPException(status_code=502, detail="The image provider returned an unreadable image. Please try again.") from exc
 
 
 @router.post("/generate_and_save", response_model=GenerateSceneImageResponse)

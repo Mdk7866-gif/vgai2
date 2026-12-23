@@ -53,6 +53,7 @@ const WORDS_PER_CREDIT_AUTO_BASE = WORDS_PER_CREDIT_MANUAL / 2;
 const AUTOMATIC_PRO_COST_MULTIPLIER = 3;
 const BASE_GENERATION_SECONDS_PER_1000_WORDS = 30;
 const MAX_SCRIPT_WORDS = 4000;
+const SCRIPT_AUTOSAVE_DELAY_MS = 600;
 // Mirrors app/routes/project/imagegeneration.py's SCENES_PER_CREDIT_MANUAL.
 const SCENES_PER_CREDIT_MANUAL = 5;
 
@@ -90,9 +91,11 @@ interface BulkImageProgress {
 }
 
 export default function ProjectFolderPage() {
-  const params = useParams<{ project_id: string }>();
-  const projectId = params.project_id;
+  const { project_id: projectId } = useParams<{ project_id: string }>();
+  return <ProjectWorkspace key={projectId} projectId={projectId} />;
+}
 
+function ProjectWorkspace({ projectId }: { projectId: string }) {
   const { requireAuth } = useAuth();
   const { setBalance, reserveBalance, refreshBalance } = useCreditBalance();
   const { renameProject } = useProjects();
@@ -104,6 +107,8 @@ export default function ProjectFolderPage() {
 
   const [scriptDraft, setScriptDraft] = useState("");
   const [savingScript, setSavingScript] = useState(false);
+  const scriptSaveInFlight = useRef(false);
+  const [failedScriptSave, setFailedScriptSave] = useState<{ draft: string; message: string } | null>(null);
   const [scriptCopied, setScriptCopied] = useState(false);
 
   const [nameEditing, setNameEditing] = useState(false);
@@ -253,8 +258,12 @@ export default function ProjectFolderPage() {
   const manualCost = Math.ceil(wordCount / WORDS_PER_CREDIT_MANUAL) || 0;
   const manualImageCost = Math.ceil(scenes.length / SCENES_PER_CREDIT_MANUAL) || 0;
   const hasStyleTemplate = !!project?.snapshot_styletemplate_name;
-  const scriptIsSaved = !savingScript && scriptDraft === (project?.script ?? "");
-  const canSplitScenes = scriptIsSaved && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes;
+  // A lost save response can leave the server with a different script even
+  // if the user has since reverted to the last confirmed draft.
+  const scriptDirty = !!project && (scriptDraft !== (project.script ?? "") || failedScriptSave !== null);
+  const scriptSaveError = scriptDirty && failedScriptSave?.draft === scriptDraft ? failedScriptSave.message : null;
+  const scriptSavePending = savingScript || (scriptDirty && scriptWordsOverLimit === 0 && !scriptSaveError);
+  const canSplitScenes = !scriptDirty && !savingScript && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes;
 
   // Scenes "Generate All Images (Automatic)" will actually touch — already-
   // generated scenes are skipped, and so are scenes with no image prompt (that
@@ -275,17 +284,13 @@ export default function ProjectFolderPage() {
     [project, scenes]
   );
 
-  const handleScriptBlur = async () => {
-    if (!project || scriptDraft === (project.script ?? "")) return;
-    if (scriptWordsOverLimit > 0) {
-      setAlert({
-        type: "warning",
-        title: "Shorten your script",
-        message: `Your script is ${scriptWordsOverLimit.toLocaleString()} words over the 4,000-word limit. Reduce it before leaving this field.`,
-      });
-      return;
-    }
+  const saveScript = useCallback(async () => {
+    if (!scriptDirty || scriptWordsOverLimit > 0 || scriptSaveInFlight.current) return;
+    // Blur and the debounce can fire close together. Serialize writes so a
+    // slower response for an older draft cannot overwrite a newer save.
+    scriptSaveInFlight.current = true;
     setSavingScript(true);
+    setFailedScriptSave(null);
     try {
       const res = await authFetch(`/projects/update/${projectId}`, {
         method: "PUT",
@@ -293,13 +298,20 @@ export default function ProjectFolderPage() {
         body: JSON.stringify({ script: scriptDraft }),
       });
       const data: Project = await res.json();
-      setProject(data);
+      setProject((prev) => prev ? { ...prev, script: data.script } : prev);
     } catch (err) {
-      setAlert({ title: "Failed to save script", message: err instanceof Error ? err.message : "Something went wrong." });
+      setFailedScriptSave({ draft: scriptDraft, message: err instanceof Error ? err.message : "Something went wrong." });
     } finally {
+      scriptSaveInFlight.current = false;
       setSavingScript(false);
     }
-  };
+  }, [projectId, scriptDirty, scriptDraft, scriptWordsOverLimit]);
+
+  useEffect(() => {
+    if (!scriptDirty || scriptWordsOverLimit > 0 || savingScript || scriptSaveError) return;
+    const timer = window.setTimeout(saveScript, SCRIPT_AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [saveScript, savingScript, scriptDirty, scriptSaveError, scriptWordsOverLimit]);
 
   const handleCopyScript = async () => {
     if (!scriptDraft.trim()) return;
@@ -331,7 +343,7 @@ export default function ProjectFolderPage() {
     setSavingName(true);
     try {
       await renameProject(project.id, name);
-      setProject({ ...project, name });
+      setProject((prev) => prev ? { ...prev, name } : prev);
       setNameEditing(false);
     } catch (err) {
       setAlert({ title: "Failed to rename project", message: err instanceof Error ? err.message : "Something went wrong." });
@@ -780,6 +792,10 @@ export default function ProjectFolderPage() {
             </button>
           </>
         )}
+        <span role="status" className="inline-flex items-center gap-1.5 rounded-full bg-brand-100 px-3 py-1 text-sm font-medium text-brand-800 dark:bg-brand-500/15 dark:text-brand-200">
+          <ClipboardList aria-hidden="true" className="h-4 w-4" />
+          {scenes.length.toLocaleString()} {scenes.length === 1 ? "scene" : "scenes"}
+        </span>
       </div>
 
       {/* Script + menus */}
@@ -798,10 +814,10 @@ export default function ProjectFolderPage() {
               <span aria-live="polite">{scriptCopied ? "Copied" : "Copy script"}</span>
             </button>
             <span className="text-xs text-slate-400 dark:text-slate-500">
-              {savingScript ? "Saving…" : `${wordCount} words`}
+              {wordCount.toLocaleString()} words
             </span>
           </div>
-          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Changes save when you leave this field. Refine your script before generating scenes (4,000 words maximum).</p>
+          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Changes save automatically as you edit (4,000 words maximum).</p>
           {scriptWordsOverLimit > 0 && (
             <p role="alert" aria-live="polite" className="text-xs font-medium leading-5 text-red-600 dark:text-red-400">
               Please reduce your script by {scriptWordsOverLimit.toLocaleString()} words. Scripts are limited to 4,000 words.
@@ -812,7 +828,7 @@ export default function ProjectFolderPage() {
             aria-describedby="script-save-help"
             value={scriptDraft}
             onChange={(e) => setScriptDraft(e.target.value)}
-            onBlur={handleScriptBlur}
+            onBlur={() => { if (!scriptSaveError) void saveScript(); }}
             readOnly={generatingScenes || chargingManualScenes}
             placeholder="Paste your script here…"
             rows={16}
@@ -862,12 +878,6 @@ export default function ProjectFolderPage() {
         <p className="text-xs text-amber-600 dark:text-amber-400">Import a style template before generating scenes.</p>
       )}
 
-      {!scriptIsSaved && wordCount > 0 && scriptWordsOverLimit === 0 && (
-        <p role="status" className="text-xs text-slate-600 dark:text-slate-300">
-          {savingScript ? "Saving your script before scene splitting…" : "Click outside the script editor to save your changes before splitting scenes."}
-        </p>
-      )}
-
       {/* Action buttons */}
       <div className="flex flex-wrap items-center gap-3">
         <button
@@ -915,7 +925,22 @@ export default function ProjectFolderPage() {
           Generate Voiceover
         </button>
 
-     
+        <div role="status" className="basis-full empty:hidden">
+          {scriptSavePending && (
+            <p className="flex items-center gap-2 text-sm text-brand-700 dark:text-brand-300">
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              Saving your script… You can generate scenes once it&apos;s saved.
+            </p>
+          )}
+          {scriptSaveError && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-red-600 dark:text-red-400">
+              <span>Couldn&apos;t save your script. {scriptSaveError}</span>
+              <button type="button" onClick={saveScript} className="font-semibold underline cursor-pointer">
+                Retry save
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {project.title_of_video && (

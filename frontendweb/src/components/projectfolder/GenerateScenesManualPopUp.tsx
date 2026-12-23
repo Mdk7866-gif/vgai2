@@ -14,6 +14,7 @@ import type { GenerateScenesResponse } from "@/types/scene";
 // Mirrors app/routes/project/scenesplitcommon.py — 1 credit per 200 script
 // words. The backend charges before this popup opens; this is display-only.
 const WORDS_PER_CREDIT_MANUAL = 200;
+const ATTACHMENT_INSTRUCTION = "Execute the vgAI2 scene breakdown in the attached text file now. Split the full script into scenes and return the complete JSON object specified in the file. Use any attached images only as character references. Do not ask questions or offer options.";
 
 const countWords = (text: string) => {
   const trimmed = text.trim();
@@ -26,7 +27,7 @@ type PreparedManualResponse = {
   discardedRepeatedResponse: boolean;
 };
 
-/** Gemini is asked for strict JSON, but a long response can still contain an
+/** The chatbot is asked for strict JSON, but a long response can still contain an
  * unescaped quotation mark in narration or repeat the entire object. Repair
  * only the unambiguous former case and retain the first complete object in the
  * latter case. Unlike a generic JSON-repair package, this never silently
@@ -100,7 +101,7 @@ function prepareManualResponse(raw: string): PreparedManualResponse {
 
   const objectStart = repaired.indexOf("{");
   if (objectStart === -1) {
-    throw new Error("Gemini's response has no JSON object. Ask it to return the response again as JSON only.");
+    throw new Error("The reply contains no JSON object. Make sure the full prompt and its instructions were sent, then ask for JSON only.");
   }
 
   let depth = 0;
@@ -124,7 +125,7 @@ function prepareManualResponse(raw: string): PreparedManualResponse {
   }
 
   if (objectEnd === -1) {
-    throw new Error("Gemini's response ends before its JSON object is complete. Ask it to generate the JSON again.");
+    throw new Error("The reply ends before its JSON object is complete. Ask the chatbot to generate the JSON again.");
   }
 
   const json = repaired.slice(objectStart, objectEnd + 1);
@@ -132,7 +133,7 @@ function prepareManualResponse(raw: string): PreparedManualResponse {
     JSON.parse(json);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "unknown JSON error";
-    throw new Error(`Gemini returned invalid JSON (${reason}). Ask it to regenerate one valid JSON object.`);
+    throw new Error(`The chatbot returned invalid JSON (${reason}). Ask it to regenerate one valid JSON object.`);
   }
 
   return {
@@ -150,7 +151,7 @@ interface GenerateScenesManualPopUpProps {
   onGenerated: (data: GenerateScenesResponse) => void;
 }
 
-/** Builds the copy-paste prompt for Gemini. Mirrors the shape the backend's
+/** Builds the copy-paste chatbot prompt. Mirrors the shape the backend's
  * SceneSplitDraft/SceneDraft/VideoMetadataDraft pydantic models expect (see
  * scenesplitcommon.py + freescripttoscenesplitter.py's parser) — if either side's
  * schema changes, keep this in sync. */
@@ -172,7 +173,9 @@ function buildManualPrompt(project: Project, characters: ProjectCharacter[]): st
       ? characters.map((c) => `- ${c.snapshot_name}: ${c.snapshot_description}`).join("\n")
       : "None available.";
 
-  return `You are a video-production assistant. Turn one narration script into an ordered scene list for image and animation generation. The style template and the character list are the only creative direction. Do not assume a topic, a host, a channel name, or a visual style that those inputs do not state. The same rules apply to every subject.
+  return `ACTION REQUIRED: Split the full narration script below into scenes for vgAI2 now. In your first reply, return the complete JSON breakdown with scene text, image prompts, animation prompts, and video metadata. This is the task to execute, not background context or a request to choose a deliverable. Do not acknowledge the attachments, ask follow-up questions, or offer options. Any attached images are optional character references, not separate tasks. If no images are attached, use the written character descriptions.
+
+The style template and the character list are the only creative direction. Do not assume a topic, a host, a channel name, or a visual style that those inputs do not state. The same rules apply to every subject.
 
 Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JSON) shaped EXACTLY like this:
 
@@ -224,7 +227,10 @@ Characters available:
 ${charactersBrief}
 
 Full script:
-${project.script ?? ""}`;
+${project.script ?? ""}
+
+--- END OF FULL SCRIPT ---
+Split the full script above now. Reply with the single complete JSON object only, starting with { and ending with }. Do not ask for confirmation.`;
 }
 
 export const GenerateScenesManualPopUp = ({
@@ -238,7 +244,7 @@ export const GenerateScenesManualPopUp = ({
 
   const [rawResponse, setRawResponse] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [promptCopied, setPromptCopied] = useState(false);
+  const [copiedText, setCopiedText] = useState<"prompt" | "instruction" | null>(null);
   const [copiedImageId, setCopiedImageId] = useState<string | null>(null);
   const [copyingImageId, setCopyingImageId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -247,11 +253,12 @@ export const GenerateScenesManualPopUp = ({
   const prompt = useMemo(() => buildManualPrompt(project, projectCharacters), [project, projectCharacters]);
   const cost = Math.ceil(countWords(project.script ?? "") / WORDS_PER_CREDIT_MANUAL) || 0;
 
-  const handleCopyPrompt = async () => {
+  const handleCopyText = async (kind: "prompt" | "instruction") => {
+    setError(null);
     try {
-      await navigator.clipboard.writeText(prompt);
-      setPromptCopied(true);
-      setTimeout(() => setPromptCopied(false), 1500);
+      await navigator.clipboard.writeText(kind === "prompt" ? prompt : ATTACHMENT_INSTRUCTION);
+      setCopiedText(kind);
+      setTimeout(() => setCopiedText((current) => current === kind ? null : current), 1500);
     } catch {
       setError("Couldn't copy — your browser blocked clipboard access.");
     }
@@ -288,7 +295,7 @@ export const GenerateScenesManualPopUp = ({
     try {
       preparedResponse = prepareManualResponse(rawResponse);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gemini returned invalid JSON.");
+      setError(err instanceof Error ? err.message : "The chatbot returned invalid JSON.");
       return;
     }
 
@@ -349,32 +356,31 @@ export const GenerateScenesManualPopUp = ({
             <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/30 text-[12.5px] text-emerald-700 dark:text-emerald-400">
               <CreditCoinIcon className="w-3.5 h-3.5 flex-shrink-0" />
               <span>
-                <strong>{cost} credits</strong> were already charged when you opened this — pasting Gemini&apos;s
+                <strong>{cost} credits</strong> were already charged when you opened this — pasting the chatbot&apos;s
                 response back below is free, including retries.
               </span>
             </div>
           )}
 
           <ol className="flex flex-col gap-1.5 text-[13px] text-slate-600 dark:text-slate-300 list-decimal list-inside">
-            <li>Copy the prompt below.</li>
-            <li>
-              Paste it into{" "}
-              <a
-                href="https://gemini.google.com"
-                target="_blank"
-                rel="noreferrer"
-                className="text-brand-600 dark:text-brand-400 hover:underline"
-              >
-                gemini.google.com
-              </a>{" "}
-              then select a Gemini Pro model and run it.
-            </li>
+            <li>Copy the prompt into a new chat in ChatGPT, Gemini, Grok, or Claude. Don&apos;t send it yet.</li>
             {projectCharacters.length > 0 && (
-              <li>Copy each character sheet image below and paste it into that same Gemini chat before running the prompt.</li>
+              <li>For visual references, copy the character sheets below and add them to the same unsent message.</li>
             )}
-            <li>Copy Gemini&apos;s full JSON response.</li>
-            <li>Paste it back below and click Generate.</li>
+            <li>Send the prompt and any images together. Copy the full JSON reply, paste it below, and click Generate.</li>
           </ol>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+            <p>If the chat turns the long prompt into a text attachment, paste this short instruction into the message box before sending. Keep the attached prompt file.</p>
+            <button
+              type="button"
+              onClick={() => handleCopyText("instruction")}
+              className="mt-2 inline-flex items-center gap-1.5 font-semibold text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
+            >
+              {copiedText === "instruction" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedText === "instruction" ? "Copied instruction" : "Copy attachment instruction"}
+            </button>
+          </div>
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
@@ -382,11 +388,11 @@ export const GenerateScenesManualPopUp = ({
                 1. Prompt to copy
               </label>
               <button
-                onClick={handleCopyPrompt}
+                onClick={() => handleCopyText("prompt")}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:text-brand-600 dark:hover:text-brand-400 hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-all cursor-pointer"
               >
-                {promptCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {promptCopied ? "Copied" : "Copy Prompt"}
+                {copiedText === "prompt" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedText === "prompt" ? "Copied" : "Copy Prompt"}
               </button>
             </div>
             <textarea
@@ -404,8 +410,7 @@ export const GenerateScenesManualPopUp = ({
                 Characters included in this prompt
               </h3>
               <p className="text-[12px] text-slate-400 dark:text-slate-500 mb-2.5">
-                Copy the prompt above, paste it into gemini.google.com, choose a Gemini Pro model, then copy each character&apos;s sheet image below and
-                paste it in the same chat too so Gemini keeps each character&apos;s look consistent.
+                Add these optional visual references to the same message as the prompt, not as a separate chat turn.
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {projectCharacters.map((c) => (
@@ -463,7 +468,7 @@ export const GenerateScenesManualPopUp = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">
-              2. Paste Gemini&apos;s JSON response
+              2. Paste the JSON response
             </label>
             <textarea
               value={rawResponse}
