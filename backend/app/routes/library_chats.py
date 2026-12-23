@@ -22,7 +22,7 @@ from supabase_auth.types import User as SupabaseUser
 from app.auth import get_current_user
 from app.cloudinary import copy_image_from_url, delete_media, upload_image_bytes
 from app.config import settings
-from app.credits import refund_misc_credits, reserve_misc_credits
+from app.credits import IMAGE_BASE_CREDIT_COST, refund_misc_credits, reserve_misc_credits
 from app.openai_client import OPENAI_PRO_SCENE_SPLIT_MODEL, OPENAI_TEXT_MODEL, openai_client
 from app.routes.characters.generatecharacter import _generate_sheet_image
 from app.routes.styletemplates.crud import (
@@ -48,8 +48,8 @@ Kind = Literal["style", "character"]
 ChatKind = Literal["style", "character", "workspace"]
 Ratio = Literal["16:9", "9:16"]
 Model = Literal["gpt-6-luna", "gpt-6.2-sol"]
-MODELS = {"gpt-6-luna": (OPENAI_TEXT_MODEL, 1), "gpt-6.2-sol": (OPENAI_PRO_SCENE_SPLIT_MODEL, 2)}
-SHEET_COST = 4
+MODELS = {"gpt-6-luna": (OPENAI_TEXT_MODEL, 2), "gpt-6.2-sol": (OPENAI_PRO_SCENE_SPLIT_MODEL, 4)}
+SHEET_COST = IMAGE_BASE_CREDIT_COST
 MAX_EVENTS = 160
 MAX_REFERENCE_BYTES = 10 * 1024 * 1024
 PAGE_SIZE = 30
@@ -160,8 +160,10 @@ def _public(chat: dict) -> dict:
 
 def _claim(user_id: str, kind: ChatKind | None, chat_id: str, revision: int | None, *, events: int = 0) -> dict:
     chat = _get_chat(user_id, kind, chat_id)
-    if _busy(chat) or (revision is not None and chat["revision"] != revision):
-        raise HTTPException(status_code=409, detail="This chat is busy or has changed. Reload it before trying again.")
+    if _busy(chat):
+        raise HTTPException(status_code=409, detail="Another edit is still finishing. Please wait a moment.")
+    if revision is not None and chat["revision"] != revision:
+        raise HTTPException(status_code=409, detail="This draft changed. Review the latest version before trying again.")
     revision = chat["revision"]
     if len(chat["messages"]) + events > MAX_EVENTS:
         raise HTTPException(status_code=409, detail="This chat is full. Save your draft and start a new chat to continue editing.")
@@ -172,7 +174,7 @@ def _claim(user_id: str, kind: ChatKind | None, chat_id: str, revision: int | No
         "busy_until": _lease_expiration(),
     }).eq("revision", revision).execute().data
     if not rows:
-        raise HTTPException(status_code=409, detail="This chat changed in another request. Reload it to continue.")
+        raise HTTPException(status_code=409, detail="Another request updated the draft. Review it before trying again.")
     return rows[0]
 
 
@@ -242,6 +244,7 @@ def _delete_chat_images(user_id: str, chat_id: str) -> None:
     # no longer referenced by its draft or transcript. Never use supplied URLs.
     prefix = f"{root}/{_chat_folder(user_id, chat_id)}/"
     cursor = None
+    seen_cursors = set()
     while True:
         result = cloudinary_api.delete_resources_by_prefix(
             prefix, resource_type="image", next_cursor=cursor, timeout=15,
@@ -251,8 +254,9 @@ def _delete_chat_images(user_id: str, chat_id: str) -> None:
         if not result.get("partial"):
             return
         next_cursor = result.get("next_cursor")
-        if not next_cursor or next_cursor == cursor:
+        if not next_cursor or next_cursor in seen_cursors:
             raise RuntimeError("Cloudinary did not complete chat image deletion.")
+        seen_cursors.add(next_cursor)
         cursor = next_cursor
 
 

@@ -5,13 +5,13 @@ import { createPortal } from "react-dom";
 import { X, Loader2, ChevronDown, ChevronUp, ImagePlus, Trash2, Sparkles } from "lucide-react";
 import Image from "next/image";
 import { authFetch } from "@/lib/api";
+import { IMAGE_BASE_CREDIT_COST as GENERATE_DEMO_IMAGE_CREDIT_COST } from "@/lib/credits";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import type { SceneDensity, StyleTemplate } from "@/types/styletemplate";
 import Toggle from "@/components/Toggle";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 
 // Per-image price; mirrors backend/app/routes/styletemplates/crud.py.
-const GENERATE_DEMO_IMAGE_CREDIT_COST = 4;
 
 export interface StyleTemplateFormValues {
   name: string;

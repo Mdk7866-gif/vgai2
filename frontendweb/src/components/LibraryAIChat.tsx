@@ -8,6 +8,7 @@ import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import { authFetch } from "@/lib/api";
+import { IMAGE_BASE_CREDIT_COST as IMAGE_COST, LIBRARY_CHAT_TEXT_COST } from "@/lib/credits";
 import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
 import type { Character } from "@/types/character";
 import type { StyleTemplate } from "@/types/styletemplate";
@@ -42,10 +43,9 @@ type Chat = ChatSummary & { revision: number; draft: Draft; can_apply: boolean; 
 type Reply<T> = { chat: Chat; credits_remaining?: number; item?: T };
 
 const MODELS = {
-  "gpt-6-luna": { name: "GPT-6 Luna", cost: 1 },
-  "gpt-6.2-sol": { name: "GPT-6.2 Sol", cost: 2 },
+  "gpt-6-luna": { name: "GPT-6 Luna", cost: LIBRARY_CHAT_TEXT_COST["gpt-6-luna"] },
+  "gpt-6.2-sol": { name: "GPT-6.2 Sol", cost: LIBRARY_CHAT_TEXT_COST["gpt-6.2-sol"] },
 } as const;
-const IMAGE_COST = 4;
 const DRAG_TYPE = "application/x-vgai-library-item";
 const STYLE_PREVIEW_PENDING = "Generating demo images…";
 const acceptsDrop = (transfer: DataTransfer) => Array.from(transfer.types).some((type) => type === "Files" || type === DRAG_TYPE);
@@ -527,10 +527,10 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
                     }} />
                   <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5">
                     <select aria-label="AI model, medium reasoning" title="Both models use medium reasoning" className={`${INPUT} max-w-full text-xs`} value={model} disabled={locked} onChange={(event) => setModel(event.target.value as keyof typeof MODELS)}>
-                      <option value="gpt-6-luna">GPT-6 Luna · 1 credit</option><option value="gpt-6.2-sol">GPT-6.2 Sol · 2 credits</option>
+                      {Object.entries(MODELS).map(([id, info]) => <option key={id} value={id}>{info.name} · {info.cost} credits</option>)}
                     </select>
                     <button type="submit" className={PRIMARY} disabled={locked || !instruction.trim() || unavailable(MODELS[model].cost)}>
-                      <ArrowUp className="size-3.5" /> Send · {MODELS[model].cost} {MODELS[model].cost === 1 ? "credit" : "credits"}
+                      <ArrowUp className="size-3.5" /> Send · {MODELS[model].cost} credits
                     </button>
                   </div>
                 </form>

@@ -11,7 +11,7 @@ from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
 from app.cloudinary import delete_media, upload_image_bytes
-from app.credits import refund_project_credits, reserve_project_credits
+from app.credits import IMAGE_BASE_CREDIT_COST, IMAGE_PRO_CREDIT_COST, refund_project_credits, reserve_project_credits
 from app.openai_client import OPENAI_IMAGE_BASE_MODEL, OPENAI_IMAGE_PRO_MODEL, openai_client
 from app.routes.project.generatedscenecard import _finish_generation, _get_owned_scene, _start_generation
 from app.routes.project.projectcrud import _get_owned_project
@@ -29,10 +29,6 @@ from app.supabase import supabase
 
 router = APIRouter(prefix="/projects/image", tags=["projects-image"])
 logger = logging.getLogger(__name__)
-
-# The Base model uses quality="low"; the Pro model uses quality="high".
-IMAGE_BASE_CREDIT_COST = 4
-IMAGE_PRO_CREDIT_COST = 20
 
 # Manual image generation (ManualImageGenerationPromptCopyPopUp.tsx) never calls
 # an image provider — the user copies batched prompts + character sheets and

@@ -59,7 +59,7 @@ class LibraryChatLanguageTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(error.exception.status_code, 502)
         self.finish.assert_not_called()
         self.assertEqual(self.refund.call_count, 3)
-        self.refund.assert_called_with(self.user.id, 1)
+        self.refund.assert_called_with(self.user.id, 2)
         self.assertEqual(self.release.call_count, 3)
 
     async def test_does_not_apply_style_language_rule_to_character_edits(self):

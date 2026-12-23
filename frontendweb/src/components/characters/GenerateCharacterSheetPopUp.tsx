@@ -5,13 +5,12 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { ImagePlus, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import { authFetch } from "@/lib/api";
+import { IMAGE_BASE_CREDIT_COST as GENERATE_CREDIT_COST, IMAGE_PRO_CREDIT_COST as GENERATE_PRO_CREDIT_COST } from "@/lib/credits";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import type { Character } from "@/types/character";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import Toggle from "@/components/Toggle";
 
-const GENERATE_CREDIT_COST = 4;
-const GENERATE_PRO_CREDIT_COST = 20;
 const MAX_DESCRIPTION_WORDS = 500;
 
 const countWords = (text: string) => {

@@ -10,6 +10,13 @@ const paidImagePaths = new Set([
   "/projects/image/generate_thumbnail_and_save",
 ]);
 
+export class ApiRequestError extends Error {
+  constructor(message: string, public readonly code: string) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
 function recoverToken(rejected: Session) {
   const token = rejected.access_token;
   const pending = refreshes.get(token);
@@ -69,6 +76,9 @@ export async function authFetch(path: string, options: RequestInit = {}) {
       throw new Error(body.detail.message ?? "Your access to vgAI2 has been revoked.");
     }
 
+    if (typeof body?.detail?.code === "string" && typeof body.detail.message === "string") {
+      throw new ApiRequestError(body.detail.message, body.detail.code);
+    }
     const detail = typeof body?.detail === "string" ? body.detail : null;
     if (res.status === 401 && (detail === INVALID_TOKEN || (!session && detail === "Not authenticated"))) {
       throw new Error("Your session could not be restored. Please sign in again, then retry.");

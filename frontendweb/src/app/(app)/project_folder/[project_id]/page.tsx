@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
-  Clock,
+  ChevronDown,
   Check,
   ClipboardList,
   Copy,
@@ -122,6 +122,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [manualScenesPopupOpen, setManualScenesPopupOpen] = useState(false);
   const [manualImagesPopupOpen, setManualImagesPopupOpen] = useState(false);
 
+  const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [generatingScenes, setGeneratingScenes] = useState(false);
   const [chargingManualScenes, setChargingManualScenes] = useState(false);
   const [chargingManualImages, setChargingManualImages] = useState(false);
@@ -228,6 +229,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         setProject(projectData);
         setScriptDraft(projectData.script ?? "");
         setScenes(scenesData);
+        setSetupCollapsed(scenesData.length > 0);
         setProjectCharacters(charactersData);
       } catch (err) {
         if (!cancelled) {
@@ -263,7 +265,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const scriptDirty = !!project && (scriptDraft !== (project.script ?? "") || failedScriptSave !== null);
   const scriptSaveError = scriptDirty && failedScriptSave?.draft === scriptDraft ? failedScriptSave.message : null;
   const scriptSavePending = savingScript || (scriptDirty && scriptWordsOverLimit === 0 && !scriptSaveError);
-  const canSplitScenes = !scriptDirty && !savingScript && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes;
+  const setupOpen = !scenes.length || !setupCollapsed || !!scriptSaveError || scriptWordsOverLimit > 0;
+  const canSplitScenes = !scriptDirty && !savingScript && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes && !bulkImageProgress;
 
   // Scenes "Generate All Images (Automatic)" will actually touch — already-
   // generated scenes are skipped, and so are scenes with no image prompt (that
@@ -385,6 +388,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const handleScenesGenerated = (data: GenerateScenesResponse) => {
     setScenes(data.scenes);
+    setSetupCollapsed(true);
     setProject((prev) =>
       prev
         ? {
@@ -798,7 +802,23 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </span>
       </div>
 
-      {/* Script + menus */}
+      <section aria-labelledby="script-stage" className="overflow-hidden rounded-2xl border border-brand-200 bg-white dark:border-brand-500/30 dark:bg-surface">
+        <div className="flex flex-wrap items-center gap-3 bg-brand-50 px-4 py-4 dark:bg-brand-500/10 sm:px-5">
+          <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-brand-700 text-sm font-bold text-white">1</span>
+          <div className="min-w-0 flex-1">
+            <h2 id="script-stage" className="font-semibold text-slate-900 dark:text-white">Script &amp; scene breakdown</h2>
+            <p className="mt-0.5 break-words text-xs text-slate-600 dark:text-slate-300">
+              {setupOpen ? "Choose a style and characters, then split your script into scenes." : `${wordCount.toLocaleString()} words · ${project.snapshot_styletemplate_name ?? "No style"} · ${projectCharacters.length} characters`}
+            </p>
+          </div>
+          {scenes.length > 0 && <button type="button" aria-controls="project-setup" aria-expanded={setupOpen}
+            disabled={generatingScenes || chargingManualScenes || scriptSavePending || !!scriptSaveError || scriptWordsOverLimit > 0}
+            onClick={() => setSetupCollapsed(setupOpen)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-800 disabled:opacity-60 dark:border-white/15 dark:bg-surface dark:text-brand-200">
+            {setupOpen ? "Collapse" : "Edit setup"}<ChevronDown className={`size-4 ${setupOpen ? "rotate-180" : ""}`} />
+          </button>}
+        </div>
+        <div id="project-setup" hidden={!setupOpen} className="space-y-4 p-4 sm:p-5">
       <div className="flex flex-col lg:flex-row gap-4">
         <div className="flex-1 flex flex-col gap-1.5 min-w-0">
           <div className="flex items-center justify-between gap-3">
@@ -878,15 +898,17 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <p className="text-xs text-amber-600 dark:text-amber-400">Import a style template before generating scenes.</p>
       )}
 
-      {/* Action buttons */}
-      <div className="flex flex-wrap items-center gap-3">
+      {scenes.length > 0 && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+        {bulkImageProgress ? "Finish or stop image generation before splitting again." : "Splitting again replaces all current scenes, images, animations and the thumbnail."}
+      </p>}
+      <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 dark:border-white/10">
         <button
           onClick={handleGenerateScenesAutomatic}
           disabled={!canSplitScenes}
           className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-action-foreground bg-action hover:bg-action-hover rounded-xl shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {generatingScenes ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          {generatingScenes ? "Generating Scenes…" : "Generate Scenes (Automatic)"}
+          {generatingScenes ? "Splitting script…" : "Split script automatically"}
           {wordCount > 0 && (
             <span className="flex items-center gap-1 pl-2 ml-1 border-l border-white/30 text-white/90">
               <CreditCoinIcon className="w-3.5 h-3.5" />
@@ -904,25 +926,16 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <button
           onClick={handleOpenManualScenes}
           disabled={!canSplitScenes}
-          className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 border border-emerald-100 dark:border-emerald-500/30 rounded-xl transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-2 rounded-xl border border-brand-300 px-5 py-2.5 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-brand-500/40 dark:text-brand-200 dark:hover:bg-brand-500/10"
         >
           {chargingManualScenes ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardList className="w-4 h-4" />}
-          Generate Scenes (Manual)
+          Split script manually
           {wordCount > 0 && (
             <span className="flex items-center gap-1 pl-2 ml-1 border-l border-emerald-200 dark:border-emerald-500/30">
               <CreditCoinIcon className="w-3.5 h-3.5" />
               {manualCost}
             </span>
           )}
-        </button>
-
-        <button
-          disabled
-          title="Coming soon"
-          className="flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800/60 rounded-xl cursor-not-allowed"
-        >
-          <Clock className="w-4 h-4" />
-          Generate Voiceover
         </button>
 
         <div role="status" className="basis-full empty:hidden">
@@ -943,24 +956,27 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      {project.title_of_video && (
-        <VideoMetaDataCard
-          project={project}
-          onThumbnailGenerated={(url) => setProject((prev) => (prev ? { ...prev, thumbnail_image_url: url } : prev))}
-          onMetadataSaved={(updated) => setProject(updated)}
-        />
-      )}
+        </div>
+      </section>
 
       {scenes.length > 0 && (
+        <section aria-labelledby="image-stage" className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4 dark:border-teal-500/30 dark:bg-teal-500/5 sm:p-5">
+          <div className="mb-4 flex items-center gap-3">
+            <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-teal-700 text-sm font-bold text-white">2</span>
+            <div>
+              <h2 id="image-stage" className="font-semibold text-slate-900 dark:text-white">Scene images &amp; downloads</h2>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{scenes.filter((scene) => scene.generated_image_url).length} of {scenes.length} images ready. Automatic generation skips existing images.</p>
+            </div>
+          </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={handleGenerateAllImagesAutomatic}
-            disabled={!!bulkImageProgress || pendingImageScenes.length === 0}
+            disabled={generatingScenes || chargingManualScenes || !!bulkImageProgress || pendingImageScenes.length === 0}
             title={pendingImageScenes.length === 0 ? "All scene images are already generated" : undefined}
-            className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-action-foreground bg-action hover:bg-action-hover rounded-xl shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {bulkImageProgress ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            Generate All Images (Automatic)
+            {bulkImageProgress ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+            {bulkImageProgress ? "Creating images…" : "Generate missing images"}
             {pendingImageScenes.length > 0 && (
               <span className="flex items-center gap-1 pl-2 ml-1 border-l border-white/30 text-white/90">
                 <CreditCoinIcon className="w-3.5 h-3.5" />
@@ -971,11 +987,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
           <button
             onClick={handleOpenManualImages}
-            disabled={chargingManualImages}
+            disabled={chargingManualImages || generatingScenes || chargingManualScenes}
             className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 border border-emerald-100 dark:border-emerald-500/30 rounded-xl transition-all active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {chargingManualImages ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
-            Generate All Images (Manual)
+            Copy image prompts (manual)
             <span className="flex items-center gap-1 pl-2 ml-1 border-l border-emerald-200 dark:border-emerald-500/30">
               <CreditCoinIcon className="w-3.5 h-3.5" />
               {manualImageCost}
@@ -1003,6 +1019,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             )}
           </button>
         </div>
+        </section>
       )}
 
       {downloadProgress && (
@@ -1090,6 +1107,14 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             />
           </div>
         </div>
+      )}
+
+      {project.title_of_video && (
+        <VideoMetaDataCard
+          project={project}
+          onThumbnailGenerated={(url) => setProject((prev) => (prev ? { ...prev, thumbnail_image_url: url } : prev))}
+          onMetadataSaved={(updated) => setProject(updated)}
+        />
       )}
 
       {scenes.length > 0 && (

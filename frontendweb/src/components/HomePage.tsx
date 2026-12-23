@@ -117,9 +117,9 @@ export default function Home() {
       </section>
 
       <section aria-label="Product update" className="rounded-2xl border border-brand-100 bg-brand-50/70 px-5 py-4 dark:border-brand-400/20 dark:bg-brand-400/10">
-        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 16.12.2026v3</p>
+        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 23.12.2026v4</p>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-          One AI Editor stays open across Style Templates and Characters. Attach one style and several character sheets, paste a reference image, and review each draft before saving. Scene pictures use those sheets to recognize people without printing their name labels.
+          Create or edit characters and styles in the AI Editor. Preview images are generated when needed, and you can switch between drafts to review them before saving. The project workspace now separates script breakdown from scene image generation and downloads.
         </p>
       </section>
 

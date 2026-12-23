@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from openai import APIStatusError
 
 from app.routes.project import imagegeneration as route
-from app.schemas.scene import GenerateSceneImageRequest
+from app.schemas.scene import GenerateSceneImageRequest, GenerateThumbnailRequest
 
 REFERENCE = "https://example.test/character.jpg"
 PREVIOUS = "https://example.test/old.png"
@@ -53,6 +53,25 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
         mocks["_finish_generation"].assert_called_once_with("scene", "image", "token", {"image_status": "failed"})
         mocks["upload_image_bytes"].assert_not_called()
         mocks["delete_media"].assert_not_awaited()
+
+    async def test_scene_and_thumbnail_reserve_and_refund_selected_tier(self):
+        for tier, price, model, quality in (
+            ("base", 5, route.OPENAI_IMAGE_BASE_MODEL, "low"),
+            ("pro", 25, route.OPENAI_IMAGE_PRO_MODEL, "high"),
+        ):
+            for thumbnail in (False, True):
+                with self.subTest(tier=tier, thumbnail=thumbnail):
+                    mocks = self.route_mocks()
+                    mocks["_get_owned_project"].return_value.update(image_model_id=tier, thumbnail_prompt="Paint a room")
+                    generate = AsyncMock(side_effect=HTTPException(status_code=502))
+                    with patch.multiple(route, **mocks, _generate_image_bytes=generate), self.assertRaises(HTTPException):
+                        if thumbnail:
+                            await route.generate_thumbnail(GenerateThumbnailRequest(project_id="project"), Mock(), SimpleNamespace(id="user"))
+                        else:
+                            await self.run_route()
+                    self.assertEqual(mocks["reserve_project_credits"].call_args.args[:5], ("user", "project", "Fixture", "image", price))
+                    mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", price)
+                    self.assertEqual(generate.await_args.args[-2:], (model, quality))
 
     async def test_stale_render_deletes_only_its_own_upload_and_is_not_refunded(self):
         mocks = self.route_mocks()

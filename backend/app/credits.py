@@ -24,6 +24,10 @@ from fastapi import HTTPException
 
 from app.supabase import supabase
 
+# All in-app image generation, including Base-only previews in the library.
+IMAGE_BASE_CREDIT_COST = 5
+IMAGE_PRO_CREDIT_COST = 25
+
 # Which project_expence_tracker column a project-scoped spend lands in. Mirrors
 # the p_kind guard inside the add_project_expense() SQL function.
 ProjectExpenseKind = Literal["llm", "image", "animation", "voiceover"]

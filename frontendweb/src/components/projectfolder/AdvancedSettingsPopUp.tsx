@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Loader2, Save, Settings, Check } from "lucide-react";
 import { authFetch } from "@/lib/api";
+import { imageCreditCost } from "@/lib/credits";
 import type { AnimationModelTier, ImageModelTier, LlmModelTier, Project } from "@/types/project";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 
@@ -23,8 +24,8 @@ const LLM_OPTIONS: { id: LlmModelTier; label: string; description: string }[] = 
 ];
 
 const IMAGE_OPTIONS: { id: ImageModelTier; label: string; description: string; cost: number }[] = [
-  { id: "base", label: "Base", description: "GPT Image 2.6 Flare, low quality.", cost: 4 },
-  { id: "pro", label: "Pro", description: "GPT Image 2.6 Sunburst, high quality.", cost: 20 },
+  { id: "base", label: "Base", description: "GPT Image 2.6 Flare, low quality.", cost: imageCreditCost("base") },
+  { id: "pro", label: "Pro", description: "GPT Image 2.6 Sunburst, high quality.", cost: imageCreditCost("pro") },
 ];
 
 const ANIMATION_OPTIONS: { id: AnimationModelTier; label: string; description: string; cost: number }[] = [

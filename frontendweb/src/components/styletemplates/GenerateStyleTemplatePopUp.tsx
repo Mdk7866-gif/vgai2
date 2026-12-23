@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import Image from "next/image";
 import { authFetch } from "@/lib/api";
+import { IMAGE_BASE_CREDIT_COST as GENERATE_DEMO_IMAGE_CREDIT_COST } from "@/lib/credits";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import type { StyleTemplate } from "@/types/styletemplate";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
@@ -14,7 +15,6 @@ const GENERATE_CREDIT_COST = 2;
 // MUST stay numerically in sync with GENERATE_DEMO_IMAGE_CREDIT_COST in
 // backend/app/routes/styletemplates/crud.py — nothing enforces this
 // automatically (same caveat as every other generate-flow cost constant).
-const GENERATE_DEMO_IMAGE_CREDIT_COST = 4;
 
 const ASPECT_RATIO_OPTIONS = [
   { value: "16:9", label: "16:9", sublabel: "Long Video" },

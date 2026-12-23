@@ -339,7 +339,7 @@ export const VideoMetaDataCard = ({ project, onThumbnailGenerated, onMetadataSav
             className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 hover:bg-brand-100 dark:hover:bg-brand-500/20 rounded-lg transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            {project.thumbnail_image_url ? "Regenerate Thumbnail" : "Generate Thumbnail"}
+            {project.thumbnail_image_url ? "Regenerate Thumbnail" : "Generate Thumbnail"} · {imageCreditCost(project.image_model_id)} credits
           </button>
           <button
             onClick={handleSaveMetadata}

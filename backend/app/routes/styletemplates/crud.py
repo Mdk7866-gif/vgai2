@@ -11,7 +11,7 @@ from supabase_auth.types import User as SupabaseUser
 from app.auth import get_current_user
 from app.cloudinary import delete_media, upload_image, upload_image_bytes
 from app.config import settings
-from app.credits import refund_misc_credits, reserve_misc_credits
+from app.credits import IMAGE_BASE_CREDIT_COST, refund_misc_credits, reserve_misc_credits
 from app.openai_client import OPENAI_IMAGE_BASE_MODEL, openai_client
 from app.schemas.styletemplate import (
     GenerateDemoImageRequest,
@@ -30,7 +30,7 @@ DEMO_IMAGE_FOLDER = "style_templates"
 # Template popup's Demo Image section -- Base image model at quality="low", same
 # tier/price point as characters/generatecharacter.py's base (non-pro)
 # character sheet generation.
-GENERATE_DEMO_IMAGE_CREDIT_COST = 4
+GENERATE_DEMO_IMAGE_CREDIT_COST = IMAGE_BASE_CREDIT_COST
 
 # The image API requires both edges to be multiples of 16 (see the same note on
 # characters/generatecharacter.py's SHEET_IMAGE_SIZE). 1792x1008 reduces to
@@ -280,7 +280,7 @@ DEMO_DIRECTIONS = (
 )
 
 
-async def generate_demo_gallery(payload: GenerateDemoImageRequest, folder: str) -> list[str]:
+async def generate_demo_gallery(payload: GenerateDemoImageRequest, folder: str, *, start_index: int = 0) -> list[str]:
     """Generate distinct scenes, never variations or edits of the same image.
 
     The caller owns the reservation and any cleanup after a persistence error.
@@ -302,7 +302,7 @@ async def generate_demo_gallery(payload: GenerateDemoImageRequest, folder: str) 
     # a previous image. Upload each result as soon as that render finishes.
     # gather preserves the intended cover order, not the completion order.
     results = await asyncio.gather(
-        *(generate(direction) for direction in DEMO_DIRECTIONS[:payload.count]),
+        *(generate(DEMO_DIRECTIONS[(start_index + i) % len(DEMO_DIRECTIONS)]) for i in range(payload.count)),
         return_exceptions=True,
     )
     urls = [result for result in results if isinstance(result, str)]

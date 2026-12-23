@@ -85,6 +85,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
                 rows[0]["revision"] += 1
             else:
                 rows[0]["updated_at"] = "2026-12-16T01:00:00+00:00"
+                rows[0]["description"] = "Updated in another tab"
             self.racing_table = None
         matches = [row for row in rows if all(str(row.get(key)).lower() == value.lower() for key, value in filters.items())]
         if request.method == "POST":
@@ -186,6 +187,19 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.current(ws_path), created)
         self.copy.assert_not_called()
 
+    def test_renamed_history_title_survives_later_edits(self):
+        owned = self.legacy_row()
+        self.chats.append(owned)
+        path = f"/library-workspaces/{owned['id']}"
+        renamed = self.ok(self.client.patch(path, json={"title": "  Ben cast  "}))
+        self.assertEqual(renamed["title"], "Ben cast")
+        self.assertEqual(owned["kind"], "workspace")
+        asset = renamed["assets"][0]
+        self.invoke.return_value = workspace.WorkspaceEdit(summary="Renamed person.", new_style=None, patches=[self.patch_asset(asset, name="Scout two")], new_characters=[])
+        updated = self.ok(self.act(path, renamed, "messages", instruction="Rename the person"))["chat"]
+        self.assertEqual(updated["title"], "Ben cast")
+        self.assertEqual(updated["assets"][0]["draft"]["name"], "Scout two")
+
     def test_unpromoted_delete_and_ownership(self):
         owned = self.legacy_row()
         other = self.legacy_row(owner=self.other_user)
@@ -195,6 +209,26 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.delete_prefix.assert_not_called()
         self.assertEqual(self.client.delete(f"/library-workspaces/{owned['id']}").status_code, 204)
         self.assertEqual(self.chats, [other])
+
+    def test_delete_releases_chat_when_image_cleanup_stalls_and_can_be_retried(self):
+        path, chat = self.create()
+        self.delete_prefix.side_effect = [
+            {"deleted": {}, "partial": True, "next_cursor": cursor} for cursor in ["first", "second", "first"]
+        ]
+        with self.assertLogs(legacy.logger.name, level="ERROR"):
+            response = self.client.delete(path)
+        self.assertEqual(response.status_code, 502)
+        self.assertFalse(self.current(path)["busy"])
+        prefix = f"studio/{self.user}/library_chats/{chat['id']}/"
+        self.assertEqual([call.args for call in self.delete_prefix.call_args_list], [(prefix,)] * 3)
+        self.assertEqual([call.kwargs["next_cursor"] for call in self.delete_prefix.call_args_list], [None, "first", "second"])
+
+        self.delete_prefix.side_effect = [
+            {"deleted": {f"{prefix}sheet": "not found"}, "partial": True, "next_cursor": "remaining"},
+            {"deleted": {f"{prefix}reference": "deleted"}, "partial": False},
+        ]
+        self.assertEqual(self.client.delete(path).status_code, 204)
+        self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_auth_revision_and_attachment_ownership(self):
         path, chat = self.create()
@@ -255,7 +289,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         chat = self.ok(self.upload_file(path, chat, "reference", "Places"))
         char, style = chat["assets"]
         chosen, unused = chat["references"]
-        self.invoke.return_value = workspace.WorkspaceEdit(summary="ठीक है।", patches=[
+        self.invoke.return_value = workspace.WorkspaceEdit(summary="ठीक है।", new_style=None, patches=[
             self.patch_asset(char, description="Green jacket with a round collar", reference_ids=[chosen["id"]]),
             self.patch_asset(style, image_prompt="Use warm colors and ink on paper"),
         ], new_characters=[workspace.NewCharacter(name="Clerk", description="Round glasses", reference_ids=[])])
@@ -270,7 +304,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(changes[0]["changes"]["description"]["before"], "Green jacket")
         self.assertTrue(update["messages"][1]["content"].startswith("ठीक है।\n\nMeasured:"))
         self.invoke.assert_awaited_once()
-        self.reserve.assert_called_once_with(self.user, 2, "editing a library workspace with AI")
+        self.reserve.assert_called_once_with(self.user, 4, "editing a library workspace with AI")
         blocks = self.invoke.call_args.args[0][-1].content
         self.assertEqual([block["image_url"]["url"] for block in blocks if block["type"] == "image_url"],
                          [char["draft"]["character_sheet_url"], chosen["url"], unused["url"]])
@@ -284,7 +318,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.render.edit.assert_awaited_once()
         self.assertEqual([call.args[0] for call in self.download.await_args_list], [char["draft"]["character_sheet_url"], chosen["url"]])
         self.assertFalse(update["assets"][0]["draft"]["preview_stale"])
-        self.assertEqual(self.reserve.call_args.args[1], 4)
+        self.assertEqual(self.reserve.call_args.args[1], 5)
         # A new sheet without references uses generate, and sharing images is never automatic.
         self.ok(self.asset_action(path, update, new, "previews", count=1))
         self.render.generate.assert_awaited_once()
@@ -296,8 +330,11 @@ class LibraryWorkspaceTests(unittest.TestCase):
         path, chat = self.create()
         chat = self.ok(self.act(path, chat, "attachments", kind="character", source="library", identifier=original["id"]))
         asset = chat["assets"][0]
+        chat = self.ok(self.asset_action(path, chat, asset, "previews", count=1))["chat"]
         self.racing_table = "characters"
-        self.assertEqual(self.asset_action(path, chat, asset, "save", mode="apply").status_code, 409)
+        failed = self.asset_action(path, chat, asset, "save", mode="apply")
+        self.assertEqual(failed.status_code, 409)
+        self.assertEqual(failed.json()["detail"]["code"], "LIBRARY_ORIGINAL_CHANGED")
         orphan = self.clean.await_args.args[0][0]
         self.assertIn(f"/{self.user}/characters/", orphan)
         self.assertNotEqual(orphan, original["character_sheet_url"])
@@ -312,8 +349,9 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertTrue(original["is_default"])
         self.assertIn(f"/{self.user}/characters/", item["character_sheet_url"])
         self.assertNotEqual(item["character_sheet_url"], asset["draft"]["character_sheet_url"])
-        self.assertEqual(saved["chat"]["assets"][0], asset)
-        self.invoke.return_value = workspace.WorkspaceEdit(summary="Rename.", patches=[self.patch_asset(asset, name="Explorer")], new_characters=[])
+        asset = saved["chat"]["assets"][0]
+        self.assertFalse(asset["dirty"])
+        self.invoke.return_value = workspace.WorkspaceEdit(summary="Rename.", new_style=None, patches=[self.patch_asset(asset, name="Explorer")], new_characters=[])
         chat = self.ok(self.act(path, saved["chat"], "messages", instruction="Rename to Explorer"))["chat"]
         self.assertTrue(chat["assets"][0]["dirty"])
         self.assertEqual(chat["assets"][0]["draft"]["name"], "Explorer")
@@ -321,8 +359,10 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(chat["assets"][0], asset)
         # A legacy project snapshot using this library URL must remain usable.
         self.tables["project_characters"].append({"id": str(uuid4()), "snapshot_character_sheet_url": item["character_sheet_url"]})
+        chat = self.ok(self.asset_action(path, chat, asset, "previews", count=1))["chat"]
         applied = self.ok(self.asset_action(path, chat, asset, "save", mode="apply"))
         self.assertEqual(applied["item"]["id"], item["id"])
+        self.assertNotEqual(applied["item"]["character_sheet_url"], item["character_sheet_url"])
         self.clean_original.assert_not_awaited()
         self.assertFalse(any(table == "project_characters" and method != "GET" for table, method, _, _ in self.operations))
         chat = self.ok(self.client.delete(f"{path}/assets/{asset['id']}", params={"revision": applied["chat"]["revision"]}))
@@ -337,11 +377,155 @@ class LibraryWorkspaceTests(unittest.TestCase):
         asset = chat["assets"][0]
         long_text = " ".join(["word"] * 40)
         self.invoke.return_value = workspace.WorkspaceEdit(
-            summary="Shortened.", patches=[self.patch_asset(asset, description=long_text)], new_characters=[],
+            summary="Shortened.", new_style=None, patches=[self.patch_asset(asset, description=long_text)], new_characters=[],
         )
         updated = self.ok(self.act(path, chat, "messages", instruction="make the description less than 12 words"))["chat"]
         self.assertLessEqual(len(updated["assets"][0]["draft"]["description"].split()), 11)
         self.assertIn("11", updated["messages"][1]["content"])
+
+    def test_auto_render_and_description_only_edits_are_ready_to_save(self):
+        path, chat = self.create()
+        original = self.character_row()
+        self.tables["characters"].append(original)
+        chat = self.ok(self.act(path, chat, "attachments", kind="character", source="library", identifier=original["id"]))
+        asset = chat["assets"][0]
+        original["updated_at"] = "2026-12-17T08:00:00.000000"
+        original["is_default"] = False  # No creative content changed.
+        self.invoke.return_value = workspace.WorkspaceEdit(
+            summary="Updated.", patches=[self.patch_asset(asset, description="Blue jacket")], new_characters=[], new_style=None,
+        )
+        response = self.ok(self.act(path, chat, "messages", instruction="Blue jacket", active_asset_id=asset["id"], auto_render=True))
+        updated = response["chat"]
+        self.assertEqual(updated["messages"][-1]["credits"], 7)
+        self.assertIn(asset["id"], self.invoke.await_args.args[0][-1].content[0]["text"])
+        self.assertNotEqual(updated["assets"][0]["draft"]["character_sheet_url"], asset["draft"]["character_sheet_url"])
+        self.assertFalse(updated["assets"][0]["draft"]["preview_stale"])
+        saved = self.ok(self.asset_action(path, updated, asset, "save", mode="apply"))
+        self.assertEqual(saved["item"]["description"], "Blue jacket")
+        self.invoke.return_value = workspace.WorkspaceEdit(
+            summary="Text only.", patches=[self.patch_asset(asset, description="A blue jacket", image_action="preserve")],
+            new_characters=[], new_style=None,
+        )
+        updated = self.ok(self.act(path, saved["chat"], "messages", instruction="Only edit description", auto_render=True))["chat"]
+        self.assertEqual(updated["messages"][-1]["credits"], 2)
+        self.assertEqual(updated["assets"][0]["draft"]["character_sheet_url"], saved["chat"]["assets"][0]["draft"]["character_sheet_url"])
+        self.render.edit.assert_awaited_once()
+        previous_sheet = saved["item"]["character_sheet_url"]
+        applied = self.ok(self.asset_action(path, updated, asset, "save", mode="apply"))
+        self.assertEqual(applied["item"]["character_sheet_url"], previous_sheet)
+        self.ok(self.asset_action(path, applied["chat"], asset, "save", mode="copy"))
+        self.refund.assert_not_called()
+
+    def test_create_both_from_scratch_append_demos_and_delete_chat_uploads(self):
+        path, chat = self.create()
+        chat = self.ok(self.upload_file(path, chat, "reference", "Sample"))
+        folder = f"{self.user}/library_chats/{chat['id']}"
+        cover = self.url(folder)
+        self.demos.return_value = [cover]
+        self.invoke.return_value = workspace.WorkspaceEdit(
+            summary="Created.", patches=[], new_characters=[workspace.NewCharacter(
+                name="Scout", description="Blue coat", reference_ids=[chat["references"][0]["id"]],
+            )], new_style=workspace.NewStyle(
+                name="Ink", description="Vintage", image_prompt="Blue ink", animation_prompt="Tiny movements",
+                scene_density="small", aspect_ratio="9:16", best_for=None,
+                youtube_title_description_tags_prompt=None, youtube_thumbnail_image_prompt=None,
+            ),
+        )
+        chat = self.ok(self.act(path, chat, "messages", instruction="Make both", auto_render=True))["chat"]
+        character, style = chat["assets"]
+        self.assertTrue(character["dirty"] and style["dirty"])
+        self.assertFalse(character["can_apply"] or style["can_apply"])
+        self.assertEqual(chat["messages"][-1]["credits"], 12)
+        self.assertEqual(self.demos.await_args.args[0].count, 1)
+        self.assertEqual(style["draft"]["demo_image_urls"], [cover])
+        self.assertEqual(style["draft"]["image_aspect_ratio"], "9:16")
+        self.render.edit.assert_awaited_once()
+        self.invoke.assert_awaited_once()
+        self.demos.return_value = [self.url(folder), self.url(folder)]
+        chat = self.ok(self.asset_action(path, chat, style, "previews", count=2, append=True))["chat"]
+        self.assertEqual(self.demos.await_args.kwargs["start_index"], 1)
+        self.assertEqual(chat["messages"][-1]["credits"], 10)
+        self.assertEqual(chat["assets"][1]["draft"]["demo_image_urls"], [cover, *self.demos.return_value])
+        saved = self.ok(self.asset_action(path, chat, style, "save", mode="copy"))
+        self.assertEqual(len(saved["item"]["demo_image_urls"]), 3)
+        self.assertEqual(self.client.delete(path).status_code, 204)
+        self.delete_prefix.assert_called_once()
+        self.assertEqual(self.delete_prefix.call_args.args[0], f"studio/{folder}/")
+        self.assertTrue(all(f"/{self.user}/style_templates/" in url for url in saved["item"]["demo_image_urls"]))
+
+    def test_small_style_edit_keeps_cover_and_costs_only_for_text(self):
+        path, chat = self.create()
+        row = STYLE | {"id": str(uuid4()), "user_id": self.user, "updated_at": STAMP,
+                       "demo_image_urls": [self.url(f"{self.user}/style_templates")]}
+        self.tables["style_templates"].append(row)
+        chat = self.ok(self.act(path, chat, "attachments", kind="style", source="library", identifier=row["id"]))
+        asset = chat["assets"][0]
+        self.invoke.return_value = workspace.WorkspaceEdit(
+            summary="Updated.", patches=[self.patch_asset(asset, animation_prompt="Move steadily")], new_characters=[], new_style=None,
+        )
+        after = self.ok(self.act(path, chat, "messages", instruction="Only change the animation instructions", auto_render=True))["chat"]
+        self.demos.assert_not_awaited()
+        self.assertEqual(after["messages"][-1]["credits"], 2)
+        self.assertEqual(after["assets"][0]["draft"]["demo_image_urls"], asset["draft"]["demo_image_urls"])
+        saved = self.ok(self.asset_action(path, after, asset, "save", mode="apply"))
+        self.assertEqual(saved["item"]["demo_image_urls"], row["demo_image_urls"])
+        self.copy.assert_awaited_once()
+
+    def test_auto_render_failure_refunds_every_reservation_and_cleans_siblings(self):
+        path, chat = self.create()
+        self.invoke.return_value = workspace.WorkspaceEdit(
+            summary="Created.", patches=[], new_style=None,
+            new_characters=[workspace.NewCharacter(name=name, description="A blue coat", reference_ids=[]) for name in ("A", "B")],
+        )
+        uploaded = self.url(f"{self.user}/library_chats/{chat['id']}")
+        with patch.object(workspace, "_render_character", side_effect=[uploaded, RuntimeError("failure")]) as render:
+            self.assertEqual(self.act(path, chat, "messages", instruction="Make two", auto_render=True).status_code, 502)
+        self.assertEqual(render.await_count, 2)
+        self.clean.assert_awaited_once_with([uploaded])
+        self.refund.assert_called_once_with(self.user, 12)
+        self.assertEqual(self.current(path)["assets"], [])
+        self.assertFalse(self.current(path)["busy"])
+        self.invoke.assert_awaited_once()
+
+    def test_image_cap_and_duplicate_submission_do_not_loop(self):
+        path, chat = self.create()
+        self.invoke.return_value = workspace.WorkspaceEdit(
+            summary="Created.", patches=[], new_style=None,
+            new_characters=[workspace.NewCharacter(name=str(i), description="Blue coat", reference_ids=[])
+                            for i in range(workspace.MAX_AUTO_IMAGES + 1)],
+        )
+        self.assertEqual(self.act(path, chat, "messages", instruction="Make a cast", auto_render=True).status_code, 422)
+        self.assertEqual(self.act(path, chat, "messages", instruction="Make a cast", auto_render=True).status_code, 409)
+        self.invoke.assert_awaited_once()
+        self.render.generate.assert_not_awaited()
+        self.refund.assert_called_once_with(self.user, 2)
+        self.assertEqual(self.current(path)["messages"], [])
+
+    def test_insufficient_image_credits_does_not_start_render(self):
+        path, chat = self.create()
+        self.invoke.return_value = workspace.WorkspaceEdit(summary="Created.", patches=[], new_style=None,
+            new_characters=[workspace.NewCharacter(name="Scout", description="Blue coat", reference_ids=[])],
+        )
+        self.reserve.side_effect = [1, HTTPException(status_code=402, detail="Not enough credits")]
+        self.assertEqual(self.act(path, chat, "messages", instruction="Draw Scout", auto_render=True).status_code, 402)
+        self.invoke.assert_awaited_once()
+        self.render.generate.assert_not_awaited()
+        self.refund.assert_called_once_with(self.user, 2)
+        self.assertFalse(self.current(path)["busy"])
+
+    def test_save_older_stale_draft_after_conflict_and_refresh(self):
+        original = self.legacy_row()
+        self.chats.append(original)
+        path = f"/library-workspaces/{original['id']}"
+        chat = self.ok(self.client.post(path + "/resume", json={}))
+        asset = chat["assets"][0]
+        self.assertEqual(self.asset_action(path, chat, asset, "save", mode="apply", render_if_stale=True).status_code, 409)
+        self.render.edit.assert_not_awaited()
+        saved = self.ok(self.asset_action(path, self.current(path), asset, "save", mode="copy", render_if_stale=True))
+        self.render.edit.assert_awaited_once()
+        self.assertEqual(saved["credits_remaining"], 39)
+        self.assertEqual(self.reserve.call_args.args[1], 5)
+        self.assertFalse(saved["chat"]["assets"][0]["dirty"])
 
     def test_invalid_model_edits_and_failed_preview_refund_without_committing(self):
         path, chat = self.create()
@@ -352,13 +536,13 @@ class LibraryWorkspaceTests(unittest.TestCase):
             self.patch_asset({"id": str(uuid4())}, name="Other"),
             self.patch_asset(asset, image_prompt=" ".join(["word"] * 801)),
         ):
-            self.invoke.return_value = workspace.WorkspaceEdit(summary="Failed.", patches=[patch_], new_characters=[])
+            self.invoke.return_value = workspace.WorkspaceEdit(summary="Failed.", new_style=None, patches=[patch_], new_characters=[])
             self.assertEqual(self.act(path, chat, "messages", instruction="Change it").status_code, 502)
             chat = self.current(path)
             self.assertFalse(chat["busy"])
             self.assertEqual(chat["assets"], [asset])
             self.assertEqual(chat["messages"], [])
-            self.refund.assert_called_with(self.user, 1)
+            self.refund.assert_called_with(self.user, 2)
         self.reserve.side_effect = HTTPException(status_code=402)
         self.assertEqual(self.act(path, chat, "messages", instruction="Change it").status_code, 402)
         self.assertEqual(self.invoke.await_count, 3)
@@ -367,7 +551,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.demos.side_effect = HTTPException(status_code=502)
         chat = self.current(path)
         self.assertEqual(self.asset_action(path, chat, asset, "previews", count=3).status_code, 502)
-        self.refund.assert_called_with(self.user, 12)
+        self.refund.assert_called_with(self.user, 15)
         chat = self.current(path)
         self.assertFalse(chat["busy"])
         self.assertEqual(chat["assets"], [asset])
@@ -375,4 +559,4 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.demos.return_value = [self.url(f"{self.user}/library_chats/{chat['id']}") for _ in range(2)]
         reply = self.ok(self.asset_action(path, chat, asset, "previews", count=2))
         self.assertEqual(reply["chat"]["assets"][0]["draft"]["demo_image_urls"], self.demos.return_value)
-        self.assertEqual(reply["chat"]["messages"][0]["credits"], 8)
+        self.assertEqual(reply["chat"]["messages"][0]["credits"], 10)

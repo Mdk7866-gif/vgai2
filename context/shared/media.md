@@ -7,7 +7,7 @@ Both `backend/app/cloudinary.py` modules use the same `CLOUDINARY_FOLDER_NAME` r
 | `default_characters/`, `default_style_templates/` | Product-wide starter assets written by admin. |
 | `contacts/` | Customer support uploads, possibly signed out. Admin triage owns deletion. |
 | `<user_id>/characters/`, `<user_id>/style_templates/` | Personal library sheets and previews, including independent starter imports. A personal style may keep up to four ordered previews. |
-| `<user_id>/library_chats/<chat_id>/` | Temporary previews belonging to one AI draft. Saving copies them into the library folder. |
+| `<user_id>/library_chats/<chat_id>/` | Pasted reference uploads and temporary AI workspace previews. Saving a new library asset copies its images into the library folder. |
 | `<user_id>/<project_id>/project_characters/` | Independent project sheets created at import, default snapshot or replacement. |
 | `<user_id>/<project_id>/scene_images/`, `scene_animation/`, `thumbnail_image/` | Scene and thumbnail assets owned by that project. |
 

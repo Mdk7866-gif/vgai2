@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { FileDown, Plus, Users, LogIn, Sparkles, Library } from "lucide-react";
+import { FileDown, Plus, Users, LogIn, Library } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
 import { LibraryChatCard, LibraryChatToggle } from "@/components/LibraryAIChat";
@@ -18,7 +18,6 @@ import DefaultCharacterCardPopUp from "@/components/characters/DefaultCharacterC
 import EditCharacterCardPopUp, {
   CharacterFormValues,
 } from "@/components/characters/EditCharacterCardPopUp";
-import GenerateCharacterSheetPopUp from "@/components/characters/GenerateCharacterSheetPopUp";
 import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import AlertMessagePopUp from "@/components/AlertMessagePopUp";
 
@@ -86,9 +85,6 @@ export default function CharactersPage() {
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
   const [popupKey, setPopupKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-
-  const [generatePopupOpen, setGeneratePopupOpen] = useState(false);
-  const [generatePopupKey, setGeneratePopupKey] = useState(0);
 
   // Starter catalog — public and independent of auth, so it loads once on
   // mount rather than alongside the user's own characters.
@@ -200,18 +196,6 @@ export default function CharactersPage() {
     setEditingCharacter(null);
     setPopupKey((k) => k + 1);
     setPopupOpen(true);
-  };
-
-  const handleGenerateClick = () => {
-    if (!requireAuth()) return;
-    setGeneratePopupKey((k) => k + 1);
-    setGeneratePopupOpen(true);
-  };
-
-  const handleGenerated = (character: Character) => {
-    setCharacters((prev) => [character, ...prev]);
-    setPage(1);
-    setGeneratePopupOpen(false);
   };
 
   const handleEditClick = (character: Character) => {
@@ -337,13 +321,6 @@ export default function CharactersPage() {
             )
           )}
           <button
-            onClick={handleGenerateClick}
-            className="flex items-center gap-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-brand-600 dark:text-brand-400 px-5 py-2.5 rounded-xl font-medium shadow-sm transition-all active:scale-95 flex-1 sm:flex-none justify-center cursor-pointer ring-1 ring-brand-200 dark:ring-brand-500/40"
-          >
-            <Sparkles className="w-5 h-5" />
-            <span>Generate Character</span>
-          </button>
-          <button
             onClick={handleAddClick}
             className="flex items-center gap-2 bg-action hover:bg-action-hover text-action-foreground px-5 py-2.5 rounded-xl font-medium shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 flex-1 sm:flex-none justify-center cursor-pointer ring-1 ring-brand-700 dark:ring-brand-500"
           >
@@ -452,13 +429,6 @@ export default function CharactersPage() {
         }}
         importingSlug={importingSlug}
         importedSlugs={importedSlugs}
-      />
-
-      <GenerateCharacterSheetPopUp
-        key={`generate-${generatePopupKey}`}
-        isOpen={generatePopupOpen}
-        onClose={() => setGeneratePopupOpen(false)}
-        onAccepted={handleGenerated}
       />
 
       <ConformationMessagePopUp

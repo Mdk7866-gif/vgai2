@@ -21,13 +21,16 @@ interface ManualImageGenerationPromptCopyPopUpProps {
 }
 
 function buildBatchPrompt(batchScenes: Scene[]): string {
+  const filenames = batchScenes.map((scene) => `scene_${scene.scene_number}.png`);
   const header =
     `Generate ${batchScenes.length} separate images from the prompts below, one image per prompt, in order. ` +
     `Keep every character exactly consistent with the reference sheet images attached in this chat. ` +
     `Those sheets may show several named people. Use a name only to choose the right person. Do not copy the sheet grid or print those names on the scene unless that scene prompt asks for visible text. ` +
     `Keep normal anatomy: no extra, missing, or fused hands, arms, legs, or feet unless that character's design has a different body. ` +
     `Output every image as a .png file only — never .webp or any other format. ` +
-    `Name each output file exactly as given in its "File name" line below (e.g. scene_${batchScenes[0].scene_number}.png) so they save with the right name. ` +
+    `Use the exact Scene Card number in each downloadable filename. Do not generate titles, descriptive filenames, dates, random suffixes or new batch numbering. ` +
+    `If the image tool creates automatic names, rename the actual PNG files before delivery. If supported, also return a ZIP containing the correctly named files. ` +
+    `If you cannot rename downloads, give the exact filename as a link label or separate line beside each result, outside the artwork. ` +
     `Do not add any text, watermark, or label onto the images themselves (no scene numbers, no captions) — generate purely what each prompt describes; the file name is the only place the scene number should appear.\n`;
 
   const body = batchScenes
@@ -44,7 +47,7 @@ function buildBatchPrompt(batchScenes: Scene[]): string {
     })
     .join("\n\n");
 
-  return `${header}\n${body}`;
+  return `${header}\n${body}\n\nBefore delivery, verify one PNG per Scene Card against this exact filename list, in order:\n${filenames.join("\n")}`;
 }
 
 /** Pure copy-paste tool — the credit charge for this flow happens once, up
@@ -129,20 +132,9 @@ export const ManualImageGenerationPromptCopyPopUp = ({
 
         <div className="px-6 py-5 overflow-y-auto flex flex-col gap-5">
           <ol className="flex flex-col gap-1.5 text-[13px] text-slate-600 dark:text-slate-300 list-decimal list-inside">
-            <li>
-              Copy each character&apos;s sheet image below and paste them into a new chat on{" "}
-              <a
-                href="https://meta.ai"
-                target="_blank"
-                rel="noreferrer"
-                className="text-brand-600 dark:text-brand-400 hover:underline"
-              >
-                meta.ai
-              </a>
-              .
-            </li>
-            <li>Pick a batch below, copy it, and paste it into the same chat to generate that batch&apos;s images.</li>
-            <li>Repeat for every batch, then save the images from meta.ai yourself.</li>
+            <li>Open Meta AI, ChatGPT or another image tool. Paste any character sheets into the same chat.</li>
+            <li>Copy and send one batch at a time.</li>
+            <li>Save each PNG by Scene Card number (for example, scene_12.png). If the tool picks a title instead, use the filename beside the image.</li>
           </ol>
 
           {projectCharacters.length > 0 && (

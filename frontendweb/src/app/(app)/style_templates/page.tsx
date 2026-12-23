@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Palette, LogIn, Sparkles, Library, FileDown } from "lucide-react";
+import { Plus, Palette, LogIn, Library, FileDown } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
 import { LibraryChatCard, LibraryChatToggle } from "@/components/LibraryAIChat";
@@ -17,7 +17,6 @@ import DefaultStyleTemplateCardPopUp from "@/components/styletemplates/DefaultSt
 import EditStyleTemplateCardPopUp, {
   StyleTemplateFormValues,
 } from "@/components/styletemplates/EditStyleTemplateCardPopUp";
-import GenerateStyleTemplatePopUp from "@/components/styletemplates/GenerateStyleTemplatePopUp";
 import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import AlertMessagePopUp from "@/components/AlertMessagePopUp";
 import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
@@ -94,9 +93,6 @@ export default function StyleTemplatesPage() {
   const [editingTemplate, setEditingTemplate] = useState<StyleTemplate | null>(null);
   const [popupKey, setPopupKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-
-  const [generatePopupOpen, setGeneratePopupOpen] = useState(false);
-  const [generatePopupKey, setGeneratePopupKey] = useState(0);
 
   // Starter catalog — static, public, and independent of auth, so it loads once
   // on mount rather than alongside the user's own templates.
@@ -250,18 +246,6 @@ export default function StyleTemplatesPage() {
     setEditingTemplate(null);
     setPopupKey((k) => k + 1);
     setPopupOpen(true);
-  };
-
-  const handleGenerateClick = () => {
-    if (!requireAuth()) return;
-    setGeneratePopupKey((k) => k + 1);
-    setGeneratePopupOpen(true);
-  };
-
-  const handleGenerated = (template: StyleTemplate) => {
-    setTemplates((prev) => [template, ...prev]);
-    setPage(1);
-    setGeneratePopupOpen(false);
   };
 
   const handleEditClick = (template: StyleTemplate) => {
@@ -430,13 +414,6 @@ export default function StyleTemplatesPage() {
               </button>
             )
           )}
-          <button
-            onClick={handleGenerateClick}
-            className="flex items-center gap-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-brand-600 dark:text-brand-400 px-5 py-2.5 rounded-xl font-medium shadow-sm transition-all active:scale-95 flex-1 sm:flex-none justify-center cursor-pointer ring-1 ring-brand-200 dark:ring-brand-500/40"
-          >
-            <Sparkles className="w-5 h-5" />
-            <span>Generate Style Template</span>
-          </button>
           <input
             ref={importInputRef}
             type="file"
@@ -590,13 +567,6 @@ export default function StyleTemplatesPage() {
         }}
         importingSlug={importingSlug}
         importedSlugs={importedSlugs}
-      />
-
-      <GenerateStyleTemplatePopUp
-        key={`generate-${generatePopupKey}`}
-        isOpen={generatePopupOpen}
-        onClose={() => setGeneratePopupOpen(false)}
-        onAccepted={handleGenerated}
       />
 
       <ConformationMessagePopUp

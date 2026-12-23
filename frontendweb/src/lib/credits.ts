@@ -5,8 +5,8 @@
  *
  * These MUST stay numerically in sync with their backend constants — nothing
  * enforces it automatically:
- *   IMAGE_*     -> IMAGE_BASE_CREDIT_COST / IMAGE_PRO_CREDIT_COST
- *                  (app/routes/project/imagegeneration.py)
+ *   IMAGE_*     -> IMAGE_BASE_CREDIT_COST / IMAGE_PRO_CREDIT_COST (app/credits.py)
+ *   LIBRARY_CHAT_TEXT_COST -> MODELS (app/routes/library_chats.py)
  *   ANIMATION_* -> ANIMATION_BASE_CREDIT_COST / ANIMATION_PRO_CREDIT_COST
  *                  (app/routes/project/animationgeneration.py)
  *   PROMPT_REWRITE_CREDIT_COST -> REWRITE_CREDIT_COST
@@ -17,12 +17,13 @@
  * balance — so a wrong constant here is visible only until the call settles.
  */
 
-const IMAGE_BASE_CREDIT_COST = 4;
-const IMAGE_PRO_CREDIT_COST = 20;
+export const IMAGE_BASE_CREDIT_COST = 5;
+export const IMAGE_PRO_CREDIT_COST = 25;
+export const LIBRARY_CHAT_TEXT_COST = { "gpt-6-luna": 2, "gpt-6.2-sol": 4 } as const;
 const ANIMATION_BASE_CREDIT_COST = 20;
 const ANIMATION_PRO_CREDIT_COST = 40;
 
-/** Cost of one scene-image or thumbnail generation for a project's image tier. */
+/** Cost of one in-app image generation for the selected tier. */
 export const imageCreditCost = (imageModelId?: string | null) =>
   imageModelId === "pro" ? IMAGE_PRO_CREDIT_COST : IMAGE_BASE_CREDIT_COST;
 

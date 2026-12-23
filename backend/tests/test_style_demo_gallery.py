@@ -39,7 +39,7 @@ class StyleDemoGalleryTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(crud, "openai_client", provider),
             patch.object(crud, "upload_image_bytes", side_effect=lambda image, *_: f"demo-{image[0]}") as upload,
-            patch.object(crud, "reserve_misc_credits", return_value=84) as reserve,
+            patch.object(crud, "reserve_misc_credits", return_value=80) as reserve,
         ):
             result = await crud.generate_demo_image(payload, SimpleNamespace(id="user"))
 
@@ -52,8 +52,8 @@ class StyleDemoGalleryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(call.kwargs["max_retries"] == 0 for call in provider.with_options.call_args_list))
         self.assertEqual(result.demo_image_urls, ["demo-0", "demo-1", "demo-2", "demo-3"])
         self.assertEqual(result.demo_image_url, "demo-0")
-        self.assertEqual(result.credits_spent, 16)
-        self.assertEqual(reserve.call_args.args[:2], ("user", 16))
+        self.assertEqual(result.credits_spent, 20)
+        self.assertEqual(reserve.call_args.args[:2], ("user", 20))
 
     async def test_timeout_removes_successful_sibling_and_refunds_the_whole_batch(self):
         ok = SimpleNamespace(data=[SimpleNamespace(b64_json="AA==")])
@@ -67,7 +67,7 @@ class StyleDemoGalleryTests(unittest.IsolatedAsyncioTestCase):
             patch.object(crud, "openai_client", provider),
             patch.object(crud, "upload_image_bytes", return_value="demo-0"),
             patch.object(crud, "delete_media", new_callable=AsyncMock) as delete,
-            patch.object(crud, "reserve_misc_credits", return_value=92),
+            patch.object(crud, "reserve_misc_credits", return_value=90),
             patch.object(crud, "refund_misc_credits") as refund,
         ):
             with self.assertRaises(HTTPException) as error:
@@ -75,5 +75,5 @@ class StyleDemoGalleryTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(error.exception.status_code, 504)
         delete.assert_awaited_once_with("demo-0", resource_type="image")
-        refund.assert_called_once_with("user", 8)
+        refund.assert_called_once_with("user", 10)
         self.assertEqual(image_api.generate.await_count, 2)

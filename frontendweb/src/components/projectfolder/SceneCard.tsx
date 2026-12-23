@@ -751,7 +751,7 @@ export const SceneCard = ({
                         className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 hover:bg-brand-100 dark:hover:bg-brand-500/20 rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        {imageActionLabel}
+                        {imageActionLabel} · {imageCreditCost(imageModelId) + (scene.generated_image_url && !hasEditedImagePrompt ? PROMPT_REWRITE_CREDIT_COST : 0)} credits
                       </button>
                       <button
                         onClick={() => {

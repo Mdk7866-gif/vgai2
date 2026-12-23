@@ -7,7 +7,7 @@ from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
 from app.config import settings
-from app.credits import refund_misc_credits, reserve_misc_credits
+from app.credits import IMAGE_BASE_CREDIT_COST, IMAGE_PRO_CREDIT_COST, refund_misc_credits, reserve_misc_credits
 from app.openai_client import (
     OPENAI_IMAGE_BASE_MODEL,
     OPENAI_IMAGE_PRO_MODEL,
@@ -24,8 +24,8 @@ from app.schemas.character import (
 router = APIRouter(prefix="/characters", tags=["characters"])
 
 # Miscellaneous-spend cost of one "Generate Character Sheet" attempt.
-GENERATE_CREDIT_COST = 4
-GENERATE_PRO_CREDIT_COST = 20
+GENERATE_CREDIT_COST = IMAGE_BASE_CREDIT_COST
+GENERATE_PRO_CREDIT_COST = IMAGE_PRO_CREDIT_COST
 
 # The image API requires both edges to be multiples of 16. 1792x1008 = 16*112 x 16*63,
 # and 112:63 reduces to exactly 16:9 (unlike the legacy 1792x1024 DALL-E-3 size, which is 1.75:1).
