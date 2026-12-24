@@ -8,6 +8,7 @@ import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import { authFetch } from "@/lib/api";
+import { handleChatEnter } from "@/lib/chatComposer";
 import { IMAGE_BASE_CREDIT_COST as IMAGE_COST, LIBRARY_CHAT_TEXT_COST } from "@/lib/credits";
 import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
 import type { Character } from "@/types/character";
@@ -516,9 +517,7 @@ export default function LibraryAIChat<T extends StyleTemplate | Character>({
                 <form onSubmit={(event) => { event.preventDefault(); send(); }}>
                   <textarea aria-label="What would you like to change?" placeholder="What would you like to change?" maxLength={4000} rows={2}
                     className={`${INPUT} block w-full resize-none text-sm`} value={instruction} disabled={locked} onChange={(event) => setInstruction(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
-                    }} />
+                    onKeyDown={(event) => handleChatEnter(event, send)} />
                   <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5">
                     <select aria-label="AI model, medium reasoning" title="Both models use medium reasoning" className={`${INPUT} max-w-full text-xs`} value={model} disabled={locked} onChange={(event) => setModel(event.target.value as keyof typeof MODELS)}>
                       {Object.entries(MODELS).map(([id, info]) => <option key={id} value={id}>{info.name} · {info.cost} credits</option>)}

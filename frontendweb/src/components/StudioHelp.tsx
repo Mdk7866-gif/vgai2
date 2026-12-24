@@ -5,6 +5,7 @@ import { ArrowUp, CircleHelp, Loader2, X } from "lucide-react";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import { authFetch } from "@/lib/api";
+import { handleChatEnter } from "@/lib/chatComposer";
 import { STUDIO_HELP_CREDIT_COST } from "@/lib/credits";
 
 type HelpTurn = { question: string; answer: string };
@@ -88,9 +89,10 @@ export default function StudioHelp({ open, pathname, userId, requireAuth, onClos
       {error && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p>}
       {userId ? <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <textarea ref={composer} aria-label="Ask vgAI2 Help" value={question} readOnly={pending} onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={(event) => handleChatEnter(event, () => { void send(); })}
           maxLength={1200} rows={2} placeholder="Ask a question about vgAI2…" className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm dark:border-white/15 dark:bg-slate-900" />
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-slate-500 dark:text-slate-400">{lowBalance ? "Not enough credits to send." : "GPT-6 Luna"}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{lowBalance ? "Not enough credits to send." : "Luna · Enter to send · Shift+Enter for a new line"}</p>
           <button type="submit" disabled={!question.trim() || pending || lowBalance} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:opacity-50"><ArrowUp className="size-3.5" /> Send <CreditCoinIcon className="size-4" /> {STUDIO_HELP_CREDIT_COST} credit</button>
         </div>
       </form> : <button type="button" onClick={requireAuth} className="rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover">Sign in to ask Help</button>}

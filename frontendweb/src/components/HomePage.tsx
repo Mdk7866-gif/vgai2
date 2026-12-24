@@ -117,9 +117,9 @@ export default function Home() {
       </section>
 
       <section aria-label="Product update" className="rounded-2xl border border-brand-100 bg-brand-50/70 px-5 py-4 dark:border-brand-400/20 dark:bg-brand-400/10">
-        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 23.12.2026v4</p>
+        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 24.12.2026v5</p>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-          Create or edit characters and styles in the AI Editor. Preview images are generated when needed, and you can switch between drafts to review them before saving. The project workspace now separates script breakdown from scene image generation and downloads.
+          Open the AI Editor from any page to create characters and styles, or use the Help button to ask how vgAI2 works in English, Hindi, or Hinglish. Manual scene splitting now starts with one Copy prompt button, and scene image and animation previews line up side by side.
         </p>
       </section>
 

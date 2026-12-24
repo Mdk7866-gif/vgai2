@@ -9,6 +9,7 @@ import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import { useLibraryEditor, type LibraryAssetKind } from "@/context/LibraryEditorContext";
 import { ApiRequestError, authFetch } from "@/lib/api";
+import { handleChatEnter } from "@/lib/chatComposer";
 import { IMAGE_BASE_CREDIT_COST as IMAGE_COST, LIBRARY_CHAT_TEXT_COST } from "@/lib/credits";
 import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
 import type { Character } from "@/types/character";
@@ -401,13 +402,14 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           {pastes.length > 0 && <div className="mb-2 flex gap-2 overflow-x-auto">{pastes.map((image) => <span key={image.id} className="relative size-12 shrink-0"><Image src={image.url} alt={image.file.name} fill unoptimized className="rounded-lg border object-cover" /><button type="button" disabled={locked} aria-label={`Remove ${image.file.name}`} className="absolute right-0 top-0 rounded-full bg-slate-900 p-1 text-white" onClick={() => removeStaged(image)}><X className="size-3" /></button></span>)}</div>}
           <textarea aria-label="Ask the AI editor" value={instruction} readOnly={!!pending} onPaste={paste} onChange={(event) => setInstruction(event.target.value)} rows={2} maxLength={4000}
             placeholder={activeAsset ? "Describe a change or ask a question…" : "Create a character sheet or a style template…"}
-            className={`${INPUT} w-full resize-none`} onKeyDown={(event) => { if (!event.repeat && event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send(); } }} />
+            className={`${INPUT} w-full resize-none`} onKeyDown={(event) => handleChatEnter(event, send)} />
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <button type="button" disabled={locked} className={SECONDARY} aria-label="Attach images or style file" title="Attach images or style file" onClick={() => file.current?.click()}><Paperclip className="size-4" /></button>
             <select aria-label="AI model" disabled={locked} className={INPUT} value={model} onChange={(event) => setModel(event.target.value as keyof typeof MODELS)}>{Object.entries(MODELS).map(([id, info]) => <option key={id} value={id}>{info.name} · {info.cost} credits</option>)}</select>
             <button type="button" className={`${PRIMARY} ml-auto`} disabled={locked || !instruction.trim() || lowBalance} onClick={send}><ArrowUp className="size-3.5" />Send <CreditCoinIcon className="size-4 shrink-0" />{MODELS[model].cost} + images</button>
           </div>
           <p className={`mt-1.5 ${MUTED}`}>{lowBalance ? "Not enough credits to send." : `${MODELS[model].cost} for text + ${IMAGE_COST} per automatic image. Max ${MODELS[model].cost + IMAGE_COST * MAX_AUTO_IMAGES} credits per send.`}</p>
+          <p className={`mt-1 ${MUTED}`}>Enter to send · Shift+Enter for a new line</p>
         </footer>}
       </>}
     </div>
