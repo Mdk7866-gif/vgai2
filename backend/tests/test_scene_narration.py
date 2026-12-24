@@ -67,6 +67,108 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         self.storage.table.assert_not_called()
         self.remove_asset.assert_not_awaited()
 
+    async def test_automatic_review_reuses_the_paid_draft_without_a_second_call(self):
+        table = self.storage.table.return_value
+        table.select.return_value.eq.return_value.execute.return_value.data = []
+        table.insert.return_value.execute.return_value.data = []
+        with (
+            patch.object(automatic, "_build_scene_split_draft", return_value=make_draft(LINES[:-1])) as build,
+            patch.object(manual, "get_balance", return_value=8),
+            patch.object(manual, "reserve_project_credits") as manual_charge,
+        ):
+            review = await automatic.generate_scenes_automatic(
+                GenerateScenesAutomaticRequest(project_id="project", review_narration_mismatch=True), self.user,
+            )
+            self.assertEqual(review.status, "review_required")
+            self.assertIn(LINES[-1], review.message)
+            table.delete.assert_not_called()
+            table.update.assert_not_called()
+            self.remove_asset.assert_not_awaited()
+            await manual.generate_scenes_manual(GenerateScenesManualRequest(
+                project_id="project", raw_response=review.raw_response,
+                narration_confirmation=review.narration_confirmation,
+            ), self.user)
+        build.assert_called_once()
+        self.reserve.assert_called_once()
+        self.refund.assert_not_called()
+        manual_charge.assert_not_called()
+        table.delete.assert_called_once()
+        self.assertEqual([row["scene_text"] for row in table.insert.call_args.args[0]], list(LINES[:-1]))
+        self.assertNotIn("script", table.update.call_args.args[0])
+
+    async def test_review_rejects_a_stale_script_changed_media_or_different_draft(self):
+        table = self.storage.table.return_value
+        current = table.select.return_value.eq.return_value.execute.return_value
+        current.data = [{"id": "old", "generated_image_url": "old-image"}]
+        draft = make_draft((LINES[0].replace("’", "'"), *LINES[1:]))
+        with patch.object(manual, "get_balance", return_value=10):
+            review = await manual.generate_scenes_manual(GenerateScenesManualRequest(
+                project_id="project", raw_response=draft.model_dump_json(), review_narration_mismatch=True,
+            ), self.user)
+        self.assertEqual(review.status, "review_required")
+        self.assertIn("Saved script:", review.message)
+        self.assertIn("Breakdown:", review.message)
+        altered_draft = make_draft(LINES[:-1]).model_dump_json()
+        original_script = self.project["script"]
+        for case in ("script", "media", "draft", "project"):
+            with self.subTest(case=case):
+                self.project["script"] = "A changed script." if case == "script" else original_script
+                self.project["id"] = "another-project" if case == "project" else "project"
+                current.data[0]["generated_image_url"] = "new" if case == "media" else "old-image"
+                with self.assertRaises(HTTPException) as caught:
+                    await manual.generate_scenes_manual(GenerateScenesManualRequest(
+                        project_id=self.project["id"],
+                        raw_response=altered_draft if case == "draft" else review.raw_response,
+                        narration_confirmation=review.narration_confirmation,
+                    ), self.user)
+                self.assertEqual(caught.exception.status_code, 409)
+        table.delete.assert_not_called()
+        table.update.assert_not_called()
+        self.remove_asset.assert_not_awaited()
+
+    async def test_invalid_manual_payload_cannot_be_reviewed(self):
+        for raw in ('{"scenes":', '{"scenes": []}', make_draft(()).model_dump_json(), make_draft((" ",)).model_dump_json()):
+            with self.subTest(raw=raw), self.assertRaises(HTTPException) as caught:
+                await manual.generate_scenes_manual(GenerateScenesManualRequest(
+                    project_id="project", raw_response=raw, review_narration_mismatch=True,
+                ), self.user)
+            self.assertEqual(caught.exception.status_code, 422)
+        self.storage.table.assert_not_called()
+        self.remove_asset.assert_not_awaited()
+
+    async def test_dialogue_preserves_spoken_names_and_headings_and_keeps_the_original_script(self):
+        labeled = (
+            "Sana: Ayesha, tu aaj itni chup kyun hai? Kya hua?",
+            "Ayesha: Sana, yaad hai: woh din?",
+            "Sana: Haan, Ayesha.",
+            "Ayesha: Accha.",
+            "Offer: Buy one, get one.",
+            "Narrator: Order today.",
+        )
+        spoken = (
+            "Ayesha, tu aaj itni chup kyun hai? Kya hua?", "Sana, yaad hai: woh din?",
+            "Haan, Ayesha.", "Accha.", "Offer: Buy one, get one.", "Order today.",
+        )
+        self.project["script"] = "\r\n".join(labeled)
+        table = self.storage.table.return_value
+        table.select.return_value.eq.return_value.execute.return_value.data = []
+        table.insert.return_value.execute.return_value.data = []
+        for lines in (labeled, spoken):
+            with self.subTest(lines=lines):
+                await common.persist_scene_split(self.project, [], make_draft(lines))
+                self.assertEqual(tuple(row["scene_text"] for row in table.insert.call_args.args[0]), spoken)
+                self.assertNotIn("script", table.update.call_args.args[0])
+        self.assertEqual(self.project["script"], "\r\n".join(labeled))
+
+    async def test_attached_speaker_used_once_and_inline_colon_are_distinct(self):
+        self.project["script"] = "Sana: Offer ends at 9:30. Tell Sana: leave now."
+        table = self.storage.table.return_value
+        table.select.return_value.eq.return_value.execute.return_value.data = []
+        table.insert.return_value.execute.return_value.data = []
+        await common.persist_scene_split(self.project, [{"id": "sana", "snapshot_name": "Sana"}],
+                                         make_draft(("Offer ends at 9:30.", "Tell Sana: leave now.")))
+        self.assertEqual(table.insert.call_args.args[0][1]["scene_text"], "Tell Sana: leave now.")
+
     async def test_automatic_refunds_if_script_changed_while_ai_worked(self):
         self.get_automatic_project.side_effect = [self.project, {**self.project, "script": "A newer script."}]
         with patch.object(automatic, "_build_scene_split_draft", return_value=make_draft(LINES)):

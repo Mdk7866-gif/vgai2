@@ -6,12 +6,19 @@ JSON blob the user pasted back — everything after that (replacing the
 project's scene batch, writing video metadata) is identical.
 """
 
+import hmac
+import json
 import math
+import re
+import unicodedata
+from collections import Counter
 from typing import Any, cast
 
 from pydantic import BaseModel
 
 from app.cloudinary import delete_media
+from app.config import settings
+from app.schemas.scene import SceneSplitReview
 from app.supabase import supabase
 
 # Manual splitting is 1 credit per 200 script words. Automatic Base costs 2x
@@ -54,10 +61,62 @@ class SceneNarrationMismatch(ValueError):
     """A draft does not partition the project's original narration."""
 
 
+class SceneSplitInvalid(SceneNarrationMismatch):
+    """An unusable draft that cannot be saved, even with confirmation."""
+
+
+class SceneSplitStale(ValueError):
+    """The project, scene batch, or draft no longer matches what was reviewed."""
+
+
+_SPEAKER_PREFIX = re.compile(r"^[ \t]*(?P<label>[^:\r\n]{1,40}?)[ \t]*:[ \t]*", re.MULTILINE)
+_SPEAKER_ROLES = {"narrator", "voiceover", "voice over", "voice-over", "vo"}
+_NON_SPEAKERS = {"act", "action", "audio", "camera", "cta", "description", "dialogue", "excerpt", "hook",
+                 "location", "music", "note", "notes", "offer", "price", "product", "scene", "setting", "shot",
+                 "sfx", "text", "title", "visual", "visuals"}
+
+
+def _speaker_names(script: str, characters: list[dict]) -> set[str]:
+    """Recognize attached names and recurring, name-like dialogue prefixes only."""
+    attached = {c["snapshot_name"].strip().casefold() for c in characters}
+    counts = Counter(match["label"].strip().casefold() for match in _SPEAKER_PREFIX.finditer(script)
+                     if match.end() < len(script) and not script[match.end()].isspace())
+
+    def name_like(label: str) -> bool:
+        parts = label.split()
+        return (1 <= len(parts) <= 3 and parts[0][0].isalpha() and parts[0] not in _NON_SPEAKERS
+                and all(c.isalpha() or unicodedata.category(c).startswith("M") or c in " '-’." for c in label))
+
+    return {label for label, count in counts.items()
+            if label in attached or label in _SPEAKER_ROLES or (count >= 2 and name_like(label))}
+
+
+def _strip_speaker_labels(text: str, labels: set[str]) -> str:
+    return _SPEAKER_PREFIX.sub(lambda match: "" if match["label"].strip().casefold() in labels else match[0], text)
+
+
+def _review_fingerprint(project: dict, characters: list[dict], draft: SceneSplitDraft) -> str:
+    """Sign the review against the owned project, current assets, and exact draft."""
+    scenes = supabase.table("scenes").select("*").eq("project_id", project["id"]).execute().data
+    state = json.dumps([project, sorted(characters, key=lambda row: row["id"]),
+                        sorted(scenes, key=lambda row: row["id"]), draft.model_dump(mode="json")],
+                       sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hmac.digest(settings.SUPABASE_SECRET_KEY.encode(), b"scene-split-review-v1\0" + state.encode(), "sha256").hex()
+
+
+def scene_split_review(project: dict, characters: list[dict], draft: SceneSplitDraft, message: str,
+                       credits_spent: float, credits_remaining: float) -> SceneSplitReview:
+    return SceneSplitReview(
+        message=message, raw_response=draft.model_dump_json(),
+        narration_confirmation=_review_fingerprint(project, characters, draft),
+        credits_spent=credits_spent, credits_remaining=credits_remaining,
+    )
+
+
 def validate_scene_narration(script: str, scenes: list[SceneDraft]) -> None:
     """Match each scene at the next source offset, never search ahead or rewrite text."""
     if not scenes:
-        raise SceneNarrationMismatch("The response contains no scenes.")
+        raise SceneSplitInvalid("The response contains no scenes.")
 
     cursor = 0
     for index, scene in enumerate(scenes, start=1):
@@ -66,9 +125,9 @@ def validate_scene_narration(script: str, scenes: list[SceneDraft]) -> None:
             start += 1
         text = scene.scene_text.strip()
         if not text:
-            raise SceneNarrationMismatch(f"Scene {index} has empty narration.")
+            raise SceneSplitInvalid(f"Scene {index} has empty narration.")
         if start == len(script):
-            raise SceneNarrationMismatch(f"Scene {index} adds narration after the end of the original script.")
+            raise SceneNarrationMismatch(f"Scene {index} adds narration after the end of the original script: {text[:80]!r}.")
         if not script.startswith(text, start):
             mismatch = 0
             for expected, actual in zip(script[start : start + len(text)], text):
@@ -80,7 +139,7 @@ def validate_scene_narration(script: str, scenes: list[SceneDraft]) -> None:
                 raise SceneNarrationMismatch(f"Scene {index} adds text after the end of the original script.")
             raise SceneNarrationMismatch(
                 f"Scene {index} changes, skips, duplicates, or reorders narration. "
-                f"The original script continues with {expected_excerpt!r}."
+                f"Saved script: {expected_excerpt!r}. Breakdown: {text[mismatch : mismatch + 80]!r}."
             )
         if index > 1 and start == cursor:
             # Unspaced scripts can still break at sentence punctuation (possibly
@@ -130,13 +189,16 @@ SCENE_SPLIT_SYSTEM_MESSAGE = (
     "eye design, and anatomy throughout the shot; where relevant, prevent pupil duplication or drift, "
     "face warping, flicker, or extra limbs during movement. Put individual gestures in the scene prompt.\n\n"
     "Scene text:\n"
-    "- Each scene_text must be one contiguous, verbatim copy from Full script, starting "
-    "where the previous scene ended (apart from whitespace between scenes). The scenes "
+    "- Each scene_text must be one contiguous, verbatim slice of spoken narration from Full script, starting "
+    "where the previous scene ended (apart from whitespace between scenes). For dialogue such as 'Sana: Hi, Ayesha!', "
+    "omit only the leading speaker label 'Sana:' from scene_text. Keep names spoken aloud, such as 'Ayesha', exactly as written. "
+    "Use the dialogue to identify speakers and listeners in visual prompts. Do not remove ordinary headings or inline colons. "
+    "Keep ambiguous labels rather than guessing. The scenes "
     "must account for every character of narration from the first line through the last. "
     "Keep exact spelling, capitalization, numbers, quotes, punctuation, and internal spaces "
     "and line breaks. Do not paraphrase, correct, omit, repeat, or rearrange any text. "
     "Copy short standalone lines too. Before returning, compare all scene_text values "
-    "against Full script in order and fix every mismatch. The server rejects a non-verbatim split.\n"
+    "against the spoken text in Full script in order and fix every mismatch.\n"
     "- Never break inside a sentence. A sentence ends at a period, exclamation mark, "
     "or question mark.\n"
     "- A short sentence may join the next complete sentence. A long sentence stays "
@@ -219,12 +281,32 @@ def _with_style_prefix(prefix: str, scene_prompt: str) -> str:
 
 
 async def persist_scene_split(
-    project: dict, characters: list[dict], draft: SceneSplitDraft
+    project: dict, characters: list[dict], draft: SceneSplitDraft, *, narration_confirmation: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Replaces the project's scene batch outright with `draft`'s scenes + video
     metadata. Returns (inserted_scenes, scene_characters_rows) for the caller to
     shape into a response."""
-    validate_scene_narration(project.get("script") or "", draft.scenes)
+    if narration_confirmation is not None and not hmac.compare_digest(
+        narration_confirmation.encode(), _review_fingerprint(project, characters, draft).encode(),
+    ):
+        raise SceneSplitStale("The project, current scenes, or breakdown changed after review. Review the breakdown again before replacing scenes.")
+
+    script = project.get("script") or ""
+    labels = _speaker_names(script, characters)
+    script = _strip_speaker_labels(script, labels)
+    scenes = draft.scenes
+    try:
+        # Prefer the returned text as-is when it already matches. In particular,
+        # a spoken name and colon at the start of a scene might not be a label.
+        validate_scene_narration(script, scenes)
+    except SceneSplitInvalid:
+        raise
+    except SceneNarrationMismatch:
+        scenes = [scene.model_copy(update={"scene_text": _strip_speaker_labels(scene.scene_text, labels)}) for scene in scenes]
+        if any(not scene.scene_text.strip() for scene in scenes):
+            raise SceneSplitInvalid("Every scene must contain spoken text, not just a speaker label.")
+        if narration_confirmation is None:
+            validate_scene_narration(script, scenes)
 
     # Regenerating replaces the previous batch outright — clean up its Cloudinary
     # assets first so re-splitting doesn't leave orphaned scene images/animations.
@@ -264,7 +346,7 @@ async def persist_scene_split(
         }
         # Scene numbers are re-sequenced 1..N here regardless of what the draft
         # contained, so the (project_id, scene_number) unique constraint can't fail.
-        for i, scene_draft in enumerate(draft.scenes, start=1)
+        for i, scene_draft in enumerate(scenes, start=1)
     ]
     inserted_scenes = cast(list[dict[str, Any]], supabase.table("scenes").insert(scene_rows).execute().data)
 

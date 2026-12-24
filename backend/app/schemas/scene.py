@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 GenerationStatus = Literal["pending", "generating", "completed", "failed"]
 
@@ -61,6 +61,7 @@ class CancelGenerationRequest(BaseModel):
 
 class GenerateScenesAutomaticRequest(BaseModel):
     project_id: str
+    review_narration_mismatch: bool = False
 
 
 class GenerateScenesManualChargeRequest(BaseModel):
@@ -83,6 +84,17 @@ class GenerateScenesManualRequest(BaseModel):
     # The structured JSON the user pasted back after running our prompt through
     # ChatGPT themselves. Parsed defensively — see freescripttoscenesplitter.py.
     raw_response: str
+    review_narration_mismatch: bool = False
+    narration_confirmation: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+class SceneSplitReview(BaseModel):
+    status: Literal["review_required"] = "review_required"
+    message: str
+    raw_response: str
+    narration_confirmation: str
+    credits_spent: float
+    credits_remaining: float
 
 
 class GenerateScenesResponse(BaseModel):

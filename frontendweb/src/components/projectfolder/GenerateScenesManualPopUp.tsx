@@ -9,7 +9,7 @@ import { copyImagesToClipboard } from "@/lib/download";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import type { Project, ProjectCharacter } from "@/types/project";
-import type { GenerateScenesResponse } from "@/types/scene";
+import type { GenerateScenesResponse, SceneSplitResult, SceneSplitReview } from "@/types/scene";
 
 // Mirrors app/routes/project/scenesplitcommon.py — 1 credit per 200 script
 // words. The backend charges before this popup opens; this is display-only.
@@ -200,8 +200,9 @@ Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JS
 
 Rules:
 - Cover the ENTIRE script in order, with no gaps or overlaps. scene_number starts at 1.
-- Each scene_text must be one contiguous, verbatim copy from Full script, starting where the previous scene ended (apart from whitespace between scenes). Preserve exact spelling, capitalization, numbers, quotes, punctuation, and internal spaces and line breaks. Do not paraphrase, correct, omit, repeat, or rearrange anything. Include short standalone lines too.
-- Before returning, compare all scene_text values against Full script in order, from the first line through the last. Fix every mismatch; vgAI2 rejects a non-verbatim split.
+- Each scene_text must be a contiguous, verbatim slice of the spoken narration from Full script, starting where the previous scene ended (apart from whitespace between scenes). Preserve spelling, capitalization, numbers, quotes, punctuation, and internal spaces and line breaks. Do not paraphrase, correct, omit, repeat, or rearrange spoken text. Include short standalone lines too.
+- For dialogue, strip only leading speaker labels: for "Sana: Hi, Ayesha!" the scene_text is "Hi, Ayesha!". Keep spoken names, ordinary headings, and inline colons. Use labels to identify speakers and listeners in visual prompts. Leave ambiguous labels untouched.
+- Before returning, compare the scene_text values against the spoken text of Full script, from the first line through the last, and fix every mismatch.
 - Never break inside a sentence. A sentence ends at a period, exclamation mark, or question mark. A short sentence may join the next complete sentence. A long sentence stays whole even when it passes the density target.
 - Scene density is a target for how often to start a new scene, not permission to cut a sentence. The density band is the default pace. If the style description names its own opening length and a later length, use those soft targets instead. Keep about the first 10 to 15 scenes near the shorter range it names, then move toward the longer range it names. A long sentence still stays whole.
 - Never add narration from the style description. An outro or call to action appears in scene_text only if it is already in Full script.
@@ -248,6 +249,7 @@ export const GenerateScenesManualPopUp = ({
   const [copyingImageId, setCopyingImageId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [review, setReview] = useState<SceneSplitReview | null>(null);
 
   const prompt = useMemo(() => buildManualPrompt(project, projectCharacters), [project, projectCharacters]);
   const cost = Math.ceil(countWords(project.script ?? "") / WORDS_PER_CREDIT_MANUAL) || 0;
@@ -282,17 +284,20 @@ export const GenerateScenesManualPopUp = ({
     setRawResponse("");
     setError(null);
     setNotice(null);
+    setReview(null);
     onClose();
   };
 
   const handleGenerate = async () => {
-    if (!rawResponse.trim()) return;
+    if (!rawResponse.trim() || generating) return;
     setError(null);
     setNotice(null);
 
     let preparedResponse: PreparedManualResponse;
     try {
-      preparedResponse = prepareManualResponse(rawResponse);
+      preparedResponse = review
+        ? { json: review.raw_response, repairedUnescapedQuotes: false, discardedRepeatedResponse: false }
+        : prepareManualResponse(rawResponse);
     } catch (err) {
       setError(err instanceof Error ? err.message : "The chatbot returned invalid JSON.");
       return;
@@ -312,14 +317,23 @@ export const GenerateScenesManualPopUp = ({
       const res = await authFetch("/projects/scenes/generate_manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: project.id, raw_response: preparedResponse.json }),
+        body: JSON.stringify({
+          project_id: project.id, raw_response: preparedResponse.json,
+          review_narration_mismatch: true, narration_confirmation: review?.narration_confirmation,
+        }),
       });
-      const data: GenerateScenesResponse = await res.json();
+      const data: SceneSplitResult = await res.json();
       setBalance(data.credits_remaining);
+      if ("status" in data) {
+        setReview(data);
+        return;
+      }
       onGenerated(data);
       setRawResponse("");
+      setReview(null);
       onClose();
     } catch (err) {
+      setReview(null);
       setError(err instanceof Error ? err.message : "Failed to generate scenes.");
       void refreshBalance();
     } finally {
@@ -437,7 +451,8 @@ export const GenerateScenesManualPopUp = ({
             </label>
             <textarea
               value={rawResponse}
-              onChange={(e) => setRawResponse(e.target.value)}
+              readOnly={generating}
+              onChange={(e) => { setRawResponse(e.target.value); setReview(null); setError(null); }}
               placeholder="Paste the structured JSON response here…"
               rows={8}
               className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-400 transition-all resize-none"
@@ -445,6 +460,11 @@ export const GenerateScenesManualPopUp = ({
           </div>
         </div>
 
+        {review && <div role="alert" className="mx-6 mb-3 space-y-1 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-600/40 dark:bg-amber-950/40 dark:text-amber-100">
+          <p className="font-semibold">The breakdown differs from your saved script.</p>
+          <p className="break-words">{review.message}</p>
+          <p>Edit the JSON above or use this breakdown anyway. Saving is free and replaces any existing scenes and media, but leaves the original script unchanged.</p>
+        </div>}
         {error && <p role="alert" className="px-6 pb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
         {notice && <p className="px-6 pb-2 text-sm text-emerald-700 dark:text-emerald-400">{notice}</p>}
 
@@ -462,7 +482,7 @@ export const GenerateScenesManualPopUp = ({
             className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-action-foreground bg-action hover:bg-action-hover rounded-lg shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            Generate
+            {review ? "Use this breakdown anyway" : "Generate"}
           </button>
         </div>
       </div>

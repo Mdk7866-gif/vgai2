@@ -35,6 +35,17 @@ export interface GenerateScenesResponse {
   credits_remaining: number;
 }
 
+export interface SceneSplitReview {
+  status: "review_required";
+  message: string;
+  raw_response: string;
+  narration_confirmation: string;
+  credits_spent: number;
+  credits_remaining: number;
+}
+
+export type SceneSplitResult = GenerateScenesResponse | SceneSplitReview;
+
 export interface GenerateSceneImageResponse {
   scene: Scene;
   credits_spent: number;

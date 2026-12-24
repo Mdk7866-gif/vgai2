@@ -20,12 +20,14 @@ from app.routes.project.scenesplitcommon import (
     SCENE_SPLIT_SYSTEM_MESSAGE,
     SceneNarrationMismatch,
     SceneSplitDraft,
+    SceneSplitInvalid,
     automatic_scene_split_cost,
     format_characters,
     format_style_brief,
     persist_scene_split,
+    scene_split_review,
 )
-from app.schemas.scene import GenerateScenesAutomaticRequest, GenerateScenesResponse, InvolvedCharacterRef, Scene
+from app.schemas.scene import GenerateScenesAutomaticRequest, GenerateScenesResponse, InvolvedCharacterRef, Scene, SceneSplitReview
 from app.supabase import supabase
 
 router = APIRouter(prefix="/projects/scenes", tags=["scenes"])
@@ -66,7 +68,7 @@ async def _build_scene_split_draft(project: dict, characters: list[dict], script
     return draft
 
 
-@router.post("/generate_automatic", response_model=GenerateScenesResponse)
+@router.post("/generate_automatic", response_model=GenerateScenesResponse | SceneSplitReview)
 async def generate_scenes_automatic(
     payload: GenerateScenesAutomaticRequest,
     current_user: SupabaseUser = Depends(get_current_user),
@@ -109,7 +111,16 @@ async def generate_scenes_automatic(
 
     try:
         inserted_scenes, scene_characters_rows = await persist_scene_split(latest_project, characters, draft)
+    except SceneSplitInvalid as exc:
+        refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
+        raise HTTPException(status_code=502, detail=f"The AI returned an unusable breakdown. {exc} Credits were refunded.") from exc
     except SceneNarrationMismatch as exc:
+        if payload.review_narration_mismatch:
+            try:
+                return scene_split_review(latest_project, characters, draft, str(exc), cost, new_balance)
+            except Exception:
+                refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
+                raise
         refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
         raise HTTPException(
             status_code=502,

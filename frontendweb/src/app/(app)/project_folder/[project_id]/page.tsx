@@ -30,6 +30,7 @@ import {
 } from "@/lib/downloadProject";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import AlertMessagePopUp from "@/components/AlertMessagePopUp";
+import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import ChooseCharacterPopUp from "@/components/projectfolder/ChooseCharacterPopUp";
 import ChooseStyleTemplatePopUp from "@/components/projectfolder/ChooseStyleTemplatePopUp";
 import VoiceOverControllerPopUp from "@/components/projectfolder/VoiceOverControllerPopUp";
@@ -42,6 +43,8 @@ import type { Project, ProjectCharacter } from "@/types/project";
 import type {
   Scene,
   GenerateScenesResponse,
+  SceneSplitResult,
+  SceneSplitReview,
   GenerateImagesManualResponse,
   GenerateScenesManualChargeResponse,
 } from "@/types/scene";
@@ -124,6 +127,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [generatingScenes, setGeneratingScenes] = useState(false);
+  const [sceneReview, setSceneReview] = useState<{ projectId: string; draft: SceneSplitReview } | null>(null);
+  const [sceneReviewError, setSceneReviewError] = useState("");
+  const [savingSceneReview, setSavingSceneReview] = useState(false);
+  const sceneReviewInFlight = useRef(false);
   const [chargingManualScenes, setChargingManualScenes] = useState(false);
   const [chargingManualImages, setChargingManualImages] = useState(false);
   const [alert, setAlert] = useState<{
@@ -266,7 +273,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const scriptSaveError = scriptDirty && failedScriptSave?.draft === scriptDraft ? failedScriptSave.message : null;
   const scriptSavePending = savingScript || (scriptDirty && scriptWordsOverLimit === 0 && !scriptSaveError);
   const setupOpen = !scenes.length || !setupCollapsed || !!scriptSaveError || scriptWordsOverLimit > 0;
-  const canSplitScenes = !scriptDirty && !savingScript && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes && !bulkImageProgress;
+  const canSplitScenes = !scriptDirty && !savingScript && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes && sceneReview?.projectId !== projectId && !bulkImageProgress;
 
   // Scenes "Generate All Images (Automatic)" will actually touch — already-
   // generated scenes are skipped, and so are scenes with no image prompt (that
@@ -372,11 +379,16 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       const res = await authFetch("/projects/scenes/generate_automatic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: project.id }),
+        body: JSON.stringify({ project_id: project.id, review_narration_mismatch: true }),
       });
-      const data: GenerateScenesResponse = await res.json();
-      handleScenesGenerated(data);
+      const data: SceneSplitResult = await res.json();
       setBalance(data.credits_remaining);
+      if ("status" in data) {
+        setSceneReviewError("");
+        setSceneReview({ projectId: project.id, draft: data });
+        return;
+      }
+      handleScenesGenerated(data);
     } catch (err) {
       setAlert({ title: "Failed to generate scenes", message: err instanceof Error ? err.message : "Something went wrong." });
       // Refunded, or rejected before anything was reserved — only the backend knows.
@@ -402,6 +414,32 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           }
         : prev
     );
+  };
+
+  const handleConfirmSceneReview = async () => {
+    if (!sceneReview || sceneReview.projectId !== projectId || sceneReviewInFlight.current) return;
+    sceneReviewInFlight.current = true;
+    setSavingSceneReview(true);
+    setSceneReviewError("");
+    try {
+      const res = await authFetch("/projects/scenes/generate_manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project_id: sceneReview.projectId, raw_response: sceneReview.draft.raw_response,
+          narration_confirmation: sceneReview.draft.narration_confirmation,
+        }),
+      });
+      const data: GenerateScenesResponse = await res.json();
+      setBalance(data.credits_remaining);
+      handleScenesGenerated(data);
+      setSceneReview(null);
+    } catch (err) {
+      setSceneReviewError(err instanceof Error ? err.message : "The breakdown could not be saved.");
+    } finally {
+      sceneReviewInFlight.current = false;
+      setSavingSceneReview(false);
+    }
   };
 
   const handleOpenManualScenes = async () => {
@@ -837,7 +875,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               {wordCount.toLocaleString()} words
             </span>
           </div>
-          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Changes save automatically as you edit (4,000 words maximum).</p>
+          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Changes save automatically (4,000 words maximum). For dialogue, put each speaker on a new line, like “Sana: …”. Recognized labels stay in your script but are left out of scene narration.</p>
           {scriptWordsOverLimit > 0 && (
             <p role="alert" aria-live="polite" className="text-xs font-medium leading-5 text-red-600 dark:text-red-400">
               Please reduce your script by {scriptWordsOverLimit.toLocaleString()} words. Scripts are limited to 4,000 words.
@@ -849,7 +887,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             value={scriptDraft}
             onChange={(e) => setScriptDraft(e.target.value)}
             onBlur={() => { if (!scriptSaveError) void saveScript(); }}
-            readOnly={generatingScenes || chargingManualScenes}
+            readOnly={generatingScenes || chargingManualScenes || savingSceneReview}
             placeholder="Paste your script here…"
             rows={16}
             className="w-full flex-1 min-h-[320px] px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-400 transition-all resize-none leading-relaxed"
@@ -938,6 +976,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           )}
         </button>
 
+        <p className="basis-full text-xs text-slate-500 dark:text-slate-400">
+          If an AI breakdown needs review, you pay for the draft even if you discard it. Confirming that draft costs nothing extra.
+        </p>
         <div role="status" className="basis-full empty:hidden">
           {scriptSavePending && (
             <p className="flex items-center gap-2 text-sm text-brand-700 dark:text-brand-300">
@@ -1182,6 +1223,18 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         currentImageModelId={project.image_model_id}
         currentAnimationModelId={project.animation_model_id}
         onSaved={(updated) => setProject(updated)}
+      />
+
+      <ConformationMessagePopUp
+        isOpen={sceneReview?.projectId === projectId}
+        onClose={() => setSceneReview(null)}
+        onConfirm={() => void handleConfirmSceneReview()}
+        title="The breakdown differs from your saved script"
+        message={sceneReview ? `${sceneReview.draft.message} The AI split used ${sceneReview.draft.credits_spent} ${sceneReview.draft.credits_spent === 1 ? "credit" : "credits"}; saving this draft costs nothing more. Existing scenes and media will be replaced only if you continue. Your original script stays unchanged.${sceneReviewError ? ` ${sceneReviewError}` : ""}` : ""}
+        confirmText="Use this breakdown anyway"
+        cancelText="Keep current scenes"
+        confirming={savingSceneReview}
+        isDestructive
       />
 
       <GenerateScenesManualPopUp

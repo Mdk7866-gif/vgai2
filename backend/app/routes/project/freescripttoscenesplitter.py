@@ -13,7 +13,10 @@ from app.routes.project.scenesplitcommon import (
     WORDS_PER_CREDIT_MANUAL,
     SceneNarrationMismatch,
     SceneSplitDraft,
+    SceneSplitInvalid,
+    SceneSplitStale,
     persist_scene_split,
+    scene_split_review,
 )
 from app.schemas.scene import (
     GenerateScenesManualChargeRequest,
@@ -22,6 +25,7 @@ from app.schemas.scene import (
     GenerateScenesResponse,
     InvolvedCharacterRef,
     Scene,
+    SceneSplitReview,
 )
 from app.supabase import supabase
 
@@ -97,7 +101,7 @@ async def generate_scenes_manual_charge(
     return GenerateScenesManualChargeResponse(credits_spent=cost, credits_remaining=new_balance)
 
 
-@router.post("/generate_manual", response_model=GenerateScenesResponse)
+@router.post("/generate_manual", response_model=GenerateScenesResponse | SceneSplitReview)
 async def generate_scenes_manual(
     payload: GenerateScenesManualRequest,
     current_user: SupabaseUser = Depends(get_current_user),
@@ -121,8 +125,16 @@ async def generate_scenes_manual(
     ).data)
 
     try:
-        inserted_scenes, scene_characters_rows = await persist_scene_split(project, characters, draft)
+        inserted_scenes, scene_characters_rows = await persist_scene_split(
+            project, characters, draft, narration_confirmation=payload.narration_confirmation,
+        )
+    except SceneSplitStale as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SceneSplitInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SceneNarrationMismatch as exc:
+        if payload.review_narration_mismatch:
+            return scene_split_review(project, characters, draft, str(exc), 0, get_balance(current_user.id))
         raise HTTPException(
             status_code=422,
             detail=f"The scenes don’t match your saved script. {exc} Correct the JSON and paste it again; existing scenes are unchanged.",
