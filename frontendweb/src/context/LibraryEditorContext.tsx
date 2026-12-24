@@ -5,6 +5,7 @@ import type { Character } from "@/types/character";
 import type { StyleTemplate } from "@/types/styletemplate";
 
 export type LibraryAssetKind = "style" | "character";
+export type StudioPanel = "editor" | "help";
 export type LibraryAttachRequest = {
   kind: LibraryAssetKind;
   source: "library" | "starter";
@@ -15,8 +16,8 @@ type SavedLibraryItem = { kind: LibraryAssetKind; item: StyleTemplate | Characte
 type SaveListener = (saved: SavedLibraryItem) => void;
 
 type LibraryEditorValue = {
-  open: boolean | null;
-  setOpen: (open: boolean) => void;
+  panel: StudioPanel | null;
+  setPanel: (panel: StudioPanel | null) => void;
   attachment: LibraryAttachRequest | null;
   requestAttach: (item: Omit<LibraryAttachRequest, "requestId">) => void;
   publishSaved: (kind: LibraryAssetKind, item: StyleTemplate | Character) => void;
@@ -26,11 +27,11 @@ type LibraryEditorValue = {
 const LibraryEditorContext = createContext<LibraryEditorValue | null>(null);
 
 export function LibraryEditorProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState<boolean | null>(null);
+  const [panel, setPanel] = useState<StudioPanel | null>(null);
   const [attachment, setAttachment] = useState<LibraryAttachRequest | null>(null);
   const listeners = useRef(new Set<SaveListener>());
   const requestAttach = useCallback((item: Omit<LibraryAttachRequest, "requestId">) => {
-    setOpen(true);
+    setPanel("editor");
     setAttachment((previous) => ({ ...item, requestId: (previous?.requestId ?? 0) + 1 }));
   }, []);
   const publishSaved = useCallback((kind: LibraryAssetKind, item: StyleTemplate | Character) => {
@@ -41,8 +42,8 @@ export function LibraryEditorProvider({ children }: { children: ReactNode }) {
     listeners.current.add(listener);
     return () => listeners.current.delete(listener);
   }, []);
-  const value = useMemo(() => ({ open, setOpen, attachment, requestAttach, publishSaved, subscribeSaved }),
-    [open, attachment, requestAttach, publishSaved, subscribeSaved]);
+  const value = useMemo(() => ({ panel, setPanel, attachment, requestAttach, publishSaved, subscribeSaved }),
+    [panel, attachment, requestAttach, publishSaved, subscribeSaved]);
   return <LibraryEditorContext.Provider value={value}>{children}</LibraryEditorContext.Provider>;
 }
 

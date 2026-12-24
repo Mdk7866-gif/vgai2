@@ -4,7 +4,7 @@ For exact IDs read these three short modules. Don't maintain a second inventory 
 
 | Source | Consumers and selection |
 |---|---|
-| [openai_client.py](../backend/app/openai_client.py) | `CHATGPT_PAID_API_KEY`. LangChain `ChatOpenAI` for automatic scene splitting, character prompt and style drafts, and scene rewrites. Base and Pro split reasoning settings are independent from general drafting. `AsyncOpenAI` Images API for scenes, thumbnails, sheets and style demos. |
+| [openai_client.py](../backend/app/openai_client.py) | `CHATGPT_PAID_API_KEY`. LangChain `ChatOpenAI` for automatic scene splitting, character prompt and style drafts, scene rewrites, and Studio Help. Help uses the Base text model only, with bounded history, a completion limit and no provider retries. Base and Pro split reasoning settings are independent from general drafting. `AsyncOpenAI` Images API for scenes, thumbnails, sheets and style demos. |
 | [openrouter_client.py](../backend/app/openrouter_client.py) | `OPENROUTER_PAID_API_KEY`. Separate research and script constants; generation and Improvise use the same script model. Check `routes/scriptgenerationtemplate/viralscripttopicresearch.py` for response handling. |
 | [openrouter_video.py](../backend/app/openrouter_video.py) | OpenRouter Video API via `httpx`, not chat. Owns the two animation models, durations, polling timeouts and download retry policy. |
 

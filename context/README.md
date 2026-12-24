@@ -41,7 +41,7 @@ For a UI change, start at the page under `frontendweb/src/app/`. For an API chan
 | Open this guide | When to read or update it |
 |---|---|
 | [Architecture](architecture.md) | Adding an API, changing ownership checks, configuring local services, or tracing a request from the Next.js page through FastAPI to Supabase. Includes route ordering, auth state and debugging wrong-server 404s. |
-| [Frontend](frontend.md) | Changing the shell, navigation, home, SEO, shared state, themes, dialogs, search or pagination. Covers hydration, accessible loading and the distinction between a project list and a full workspace. |
+| [Frontend](frontend.md) | Changing the shell, navigation, home, SEO, studio launchers or Help, shared state, themes, dialogs, search or pagination. Covers hydration, accessible loading and the distinction between a project list and a full workspace. |
 | [Scripts](scripts.md) | Researching topics, saving a session as a template, generating or improving a script, persisting character lists, or importing a result into a new project. |
 | [Libraries](libraries.md) | Editing character sheets and style templates, reviewing AI drafts, selecting defaults, sharing/importing JSON, or adjusting preview behavior. For writing actual template content use the [authoring brief](../styletemplate_context.md). |
 | [Workspace](workspace.md) | Project creation, renaming, hiding, deletion, script autosave, snapshot edits, metadata, scene cards, voice settings and export. Read before changing what survives an edit. |

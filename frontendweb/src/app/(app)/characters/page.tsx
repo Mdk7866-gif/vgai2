@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { FileDown, Plus, Users, LogIn, Library } from "lucide-react";
+import { FileDown, Users, LogIn, Library } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
-import { LibraryChatCard, LibraryChatToggle } from "@/components/LibraryAIChat";
+import { LibraryChatCard } from "@/components/LibraryAIChat";
 import { LIBRARY_CARD_GRID } from "@/components/LibraryWorkspace";
 import Pagination from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
@@ -43,7 +43,7 @@ export default function CharactersPage() {
   const { user, requireAuth, loading: authLoading } = useAuth();
 
   const [characters, setCharacters] = useState<Character[]>([]);
-  const { requestAttach, subscribeSaved, setOpen } = useLibraryEditor();
+  const { requestAttach, subscribeSaved, setPanel } = useLibraryEditor();
   const importInputRef = React.useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const attachToChat = (item: { source: "library" | "starter"; identifier: string }) => {
@@ -56,7 +56,7 @@ export default function CharactersPage() {
     setCharacters((items) => items.some((current) => current.id === item.id) ? items.map((current) => current.id === item.id ? item : current) : [item, ...items]);
   }), [subscribeSaved]);
   const revealDropTarget = () => {
-    if (window.matchMedia("(min-width: 64rem)").matches) setOpen(true);
+    if (window.matchMedia("(min-width: 64rem)").matches) setPanel("editor");
   };
   const handleImportFile = async (picked: File | null) => {
     if (!picked || !requireAuth()) return;
@@ -81,7 +81,6 @@ export default function CharactersPage() {
   const { page, setPage, pageCount, pageItems, totalItems } = usePagination(characters.filter((character) => `${character.name} ${character.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())), PAGE_SIZE);
 
   const [popupOpen, setPopupOpen] = useState(false);
-  const [popupMode, setPopupMode] = useState<"create" | "edit">("create");
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
   const [popupKey, setPopupKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -190,17 +189,8 @@ export default function CharactersPage() {
     }
   };
 
-  const handleAddClick = () => {
-    if (!requireAuth()) return;
-    setPopupMode("create");
-    setEditingCharacter(null);
-    setPopupKey((k) => k + 1);
-    setPopupOpen(true);
-  };
-
   const handleEditClick = (character: Character) => {
     if (!requireAuth()) return;
-    setPopupMode("edit");
     setEditingCharacter(character);
     setPopupKey((k) => k + 1);
     setPopupOpen(true);
@@ -262,14 +252,7 @@ export default function CharactersPage() {
       formData.append("is_default", String(values.isDefault));
       if (values.imageFile) formData.append("character_sheet", values.imageFile);
 
-      if (popupMode === "create") {
-        const res = await authFetch("/characters/create", { method: "POST", body: formData });
-        const created: Character = await res.json();
-        setCharacters((prev) => [created, ...prev]);
-        // New items always land at the front — jump back to page 1 so the one
-        // just created is actually visible instead of staying wherever paginated.
-        setPage(1);
-      } else if (editingCharacter) {
+      if (editingCharacter) {
         const res = await authFetch(`/characters/update/${editingCharacter.id}`, {
           method: "PUT",
           body: formData,
@@ -320,18 +303,10 @@ export default function CharactersPage() {
               </button>
             )
           )}
-          <button
-            onClick={handleAddClick}
-            className="flex items-center gap-2 bg-action hover:bg-action-hover text-action-foreground px-5 py-2.5 rounded-xl font-medium shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 flex-1 sm:flex-none justify-center cursor-pointer ring-1 ring-brand-700 dark:ring-brand-500"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Add Character</span>
-          </button>
           <input ref={importInputRef} hidden type="file" accept=".json,application/json,.txt,text/plain" onChange={(event) => { void handleImportFile(event.target.files?.[0] ?? null); event.target.value = ""; }} />
           <button type="button" onClick={() => requireAuth() && importInputRef.current?.click()} disabled={importing} className="flex items-center gap-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-emerald-600 dark:text-emerald-400 px-5 py-2.5 rounded-xl font-medium shadow-sm transition-all active:scale-95 flex-1 sm:flex-none justify-center cursor-pointer ring-1 ring-emerald-200 dark:ring-emerald-500/40 disabled:opacity-60">
             <FileDown className="w-5 h-5" /><span>{importing ? "Importing…" : "Import"}</span>
           </button>
-          <LibraryChatToggle onOpen={() => setOpen(true)} />
         </div>
       </div>
 
@@ -369,7 +344,7 @@ export default function CharactersPage() {
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm">
             {defaults.length > 0
               ? "Browse the Starter Characters above, or add your own from scratch."
-              : "Add your first character to start reusing it across projects."}
+              : "Use the AI Editor in the bottom-right corner to create your first character sheet."}
           </p>
         </div>
       ) : totalItems === 0 ? (
@@ -411,7 +386,7 @@ export default function CharactersPage() {
         key={`edit-${popupKey}`}
         isOpen={popupOpen}
         onClose={() => setPopupOpen(false)}
-        mode={popupMode}
+        mode="edit"
         character={editingCharacter}
         onSubmit={handleFormSubmit}
         submitting={submitting}

@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Palette, LogIn, Library, FileDown } from "lucide-react";
+import { Palette, LogIn, Library, FileDown } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
-import { LibraryChatCard, LibraryChatToggle } from "@/components/LibraryAIChat";
+import { LibraryChatCard } from "@/components/LibraryAIChat";
 import { LIBRARY_CARD_GRID } from "@/components/LibraryWorkspace";
 import Pagination from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
@@ -66,7 +66,7 @@ export default function StyleTemplatesPage() {
   const { user, requireAuth, loading: authLoading } = useAuth();
 
   const [templates, setTemplates] = useState<StyleTemplate[]>([]);
-  const { requestAttach, subscribeSaved, setOpen } = useLibraryEditor();
+  const { requestAttach, subscribeSaved, setPanel } = useLibraryEditor();
   const attachToChat = (item: { source: "library" | "starter"; identifier: string }) => {
     if (!requireAuth()) return;
     requestAttach({ kind: "style", ...item });
@@ -77,7 +77,7 @@ export default function StyleTemplatesPage() {
     setTemplates((items) => items.some((current) => current.id === item.id) ? items.map((current) => current.id === item.id ? item : current) : [item, ...items]);
   }), [subscribeSaved]);
   const revealDropTarget = () => {
-    if (window.matchMedia("(min-width: 64rem)").matches) setOpen(true);
+    if (window.matchMedia("(min-width: 64rem)").matches) setPanel("editor");
   };
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -89,7 +89,6 @@ export default function StyleTemplatesPage() {
   const { page, setPage, pageCount, pageItems, totalItems } = usePagination(filteredTemplates, PAGE_SIZE);
 
   const [popupOpen, setPopupOpen] = useState(false);
-  const [popupMode, setPopupMode] = useState<"create" | "edit">("create");
   const [editingTemplate, setEditingTemplate] = useState<StyleTemplate | null>(null);
   const [popupKey, setPopupKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -240,17 +239,8 @@ export default function StyleTemplatesPage() {
     }
   };
 
-  const handleAddClick = () => {
-    if (!requireAuth()) return;
-    setPopupMode("create");
-    setEditingTemplate(null);
-    setPopupKey((k) => k + 1);
-    setPopupOpen(true);
-  };
-
   const handleEditClick = (template: StyleTemplate) => {
     if (!requireAuth()) return;
-    setPopupMode("edit");
     setEditingTemplate(template);
     setPopupKey((k) => k + 1);
     setPopupOpen(true);
@@ -340,21 +330,7 @@ export default function StyleTemplatesPage() {
         is_default: values.isDefault,
       };
 
-      if (popupMode === "create") {
-        const res = await authFetch("/styletemplates/create", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const created: StyleTemplate = await res.json();
-        // Only one style template can be default at a time — the backend already
-        // cleared the previous default in the DB, mirror that locally.
-        setTemplates((prev) => [
-          created,
-          ...(created.is_default ? prev.map((t) => ({ ...t, is_default: false })) : prev),
-        ]);
-        setPage(1);
-      } else if (editingTemplate) {
+      if (editingTemplate) {
         const res = await authFetch(`/styletemplates/update/${editingTemplate.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -434,14 +410,7 @@ export default function StyleTemplatesPage() {
             <FileDown className="w-5 h-5" />
             <span>{importing ? "Importing…" : "Import"}</span>
           </button>
-          <button
-            onClick={handleAddClick}
-            className="flex items-center gap-2 bg-action hover:bg-action-hover text-action-foreground px-5 py-2.5 rounded-xl font-medium shadow-md shadow-brand-200 dark:shadow-brand-900/40 transition-all active:scale-95 flex-1 sm:flex-none justify-center cursor-pointer ring-1 ring-brand-700 dark:ring-brand-500"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Add Style Template</span>
-          </button>
-          <LibraryChatToggle onOpen={() => setOpen(true)} />
+
         </div>
       </div>
 
@@ -479,7 +448,7 @@ export default function StyleTemplatesPage() {
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm">
             {defaults.length > 0
               ? "Browse the Starter Templates above, or build your own from scratch."
-              : "Add your first style template to start reusing it across projects."}
+              : "Use the AI Editor in the bottom-right corner to create your first style template."}
           </p>
         </div>
       ) : (
@@ -549,7 +518,7 @@ export default function StyleTemplatesPage() {
         key={`edit-${popupKey}`}
         isOpen={popupOpen}
         onClose={() => setPopupOpen(false)}
-        mode={popupMode}
+        mode="edit"
         template={editingTemplate}
         onSubmit={handleFormSubmit}
         submitting={submitting}

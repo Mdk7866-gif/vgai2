@@ -304,7 +304,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(changes[0]["changes"]["description"]["before"], "Green jacket")
         self.assertTrue(update["messages"][1]["content"].startswith("ठीक है।\n\nMeasured:"))
         self.invoke.assert_awaited_once()
-        self.reserve.assert_called_once_with(self.user, 4, "editing a library workspace with AI")
+        self.reserve.assert_called_once_with(self.user, 5, "editing a library workspace with AI")
         blocks = self.invoke.call_args.args[0][-1].content
         self.assertEqual([block["image_url"]["url"] for block in blocks if block["type"] == "image_url"],
                          [char["draft"]["character_sheet_url"], chosen["url"], unused["url"]])

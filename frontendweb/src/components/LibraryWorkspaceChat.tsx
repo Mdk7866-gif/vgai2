@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { ArrowUp, ChevronRight, History, ImagePlus, Loader2, MessageSquare, Paperclip, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import Image from "next/image";
 import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
+import CreditCoinIcon from "@/components/CreditCoinIcon";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import { useLibraryEditor, type LibraryAssetKind } from "@/context/LibraryEditorContext";
@@ -64,8 +65,8 @@ function DraftPreview({ asset, zoom }: { asset: Asset; zoom: (url: string) => vo
 }
 
 export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?: string; requireAuth: () => boolean }) {
-  const headingId = useId();
-  const { open, setOpen, attachment, publishSaved } = useLibraryEditor();
+  const { panel, setPanel, attachment, publishSaved } = useLibraryEditor();
+  const open = panel === "editor";
   const { balance, setBalance, refreshBalance } = useCreditBalance();
   const [chat, setChat] = useState<Chat | null>(null);
   const currentId = useRef("");
@@ -127,7 +128,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   // Only GETs here. A lease can outlive the original tab; never replay a paid
   // mutation to check its result. Stop polling after a minute or a read failure.
   useEffect(() => {
-    if (!chat?.busy || syncNeeded || showHistory || open === false) return;
+    if (!chat?.busy || syncNeeded || showHistory || !open) return;
     const id = chat.id;
     let stopped = false;
     let checks = 0;
@@ -289,19 +290,19 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
     if (response.credits_remaining !== undefined) setBalance(response.credits_remaining);
   });
 
-  return <aside aria-labelledby={headingId} onDragOver={(event) => { if (event.dataTransfer.types.length) { event.preventDefault(); setDragging(!locked); } }} onDragLeave={() => setDragging(false)} onDrop={drop}
-    className={`min-h-0 min-w-0 max-w-full ${open === false ? "hidden" : open === null ? "hidden lg:block" : "block"}`}>
+  return <aside id="studio-editor-panel" aria-labelledby="studio-editor-heading" onDragOver={(event) => { if (event.dataTransfer.types.length) { event.preventDefault(); setDragging(!locked); } }} onDragLeave={() => setDragging(false)} onDrop={drop}
+    className={`min-h-0 min-w-0 flex-1 ${open ? "block" : "hidden"}`}>
     <div className="relative flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-slate-950 dark:text-slate-100 lg:border-l">
       {dragging && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-brand-50/95 text-sm font-semibold text-brand-700 dark:bg-slate-950/95 dark:text-brand-200">Drop a style, character, or image</div>}
       <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 dark:border-white/10">
-        <div className="min-w-0"><h2 id={headingId} className="flex items-center gap-1.5 text-sm font-bold"><Sparkles className="size-4 text-brand-500" />AI Editor</h2>{chat && <p className={`truncate ${MUTED}`}>{chat.title}</p>}</div>
+        <div className="min-w-0"><h2 id="studio-editor-heading" tabIndex={-1} className="flex items-center gap-1.5 text-sm font-bold focus:outline-none"><Sparkles className="size-4 text-brand-500" />AI Editor</h2><p className={MUTED}>Create and edit character sheets and style templates.</p>{chat && <p className={`truncate font-medium ${MUTED}`}>{chat.title}</p>}</div>
         <div className="flex shrink-0 gap-1">
           <button type="button" className={SECONDARY} disabled={!userId || !!pending} title="Recent chats" aria-label="Recent chats" aria-pressed={showHistory} onClick={() => {
             if (!showHistory) void perform("Loading chats…", () => loadHistory());
             setShowHistory(!showHistory); setRenaming(null);
           }}>{showHistory ? "Back" : <History className="size-4" />}</button>
           <button type="button" className={SECONDARY} disabled={!!pending} title="New chat" aria-label="New chat" onClick={() => switchChat(null)}><Plus className="size-4" /></button>
-          <button type="button" className={SECONDARY} aria-label="Close AI editor" onClick={() => setOpen(false)}><X className="size-4" /></button>
+          <button type="button" className={SECONDARY} aria-label="Close AI editor" onClick={() => setPanel(null)}><X className="size-4" /></button>
         </div>
       </header>
       {!userId ? <div className="grid flex-1 place-items-center p-6 text-center text-sm"><button type="button" className={PRIMARY} onClick={requireAuth}>Sign in to use the editor</button></div> : <>
@@ -377,10 +378,10 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           {needsSheet(activeAsset) && <p className={MUTED}>{saveNeedsCredits ? `You need ${IMAGE_COST} credits to create the sheet and save.` : `This draft needs a new sheet. Saving will create it for ${IMAGE_COST} credits.`}</p>}
           <div className="flex flex-wrap items-center gap-1.5">
             {activeAsset.dirty && <>
-              <button type="button" className={canApply ? SECONDARY : PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "copy")}>Save as new</button>
-              {canApply && <button type="button" className={PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "apply")}>Apply changes</button>}
+              <button type="button" className={canApply ? SECONDARY : PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "copy")}>Save as new{needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>
+              {canApply && <button type="button" className={PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "apply")}>Apply changes{needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>}
             </>}
-            {activeAsset.kind === "style" && <button type="button" className={SECONDARY} disabled={locked || (balance !== null && balance < 2 * IMAGE_COST)} onClick={() => moreDemos(activeAsset)}><ImagePlus className="size-3.5" />2 more demos · {2 * IMAGE_COST} credits</button>}
+            {activeAsset.kind === "style" && <button type="button" className={SECONDARY} disabled={locked || (balance !== null && balance < 2 * IMAGE_COST)} onClick={() => moreDemos(activeAsset)}><ImagePlus className="size-3.5" />2 more demos <CreditCoinIcon className="size-4 shrink-0" />{2 * IMAGE_COST} credits</button>}
             {activeAsset.dirty && activeAsset.can_apply && <button type="button" className={`ml-auto cursor-pointer underline ${MUTED}`} disabled={locked} onClick={() => void perform("Restoring…", async () => setChat(await post(`/library-workspaces/${chat.id}/assets/${activeAsset.id}/discard`, { revision: chat.revision })))}>Undo edits</button>}
           </div>
         </div>}
@@ -404,7 +405,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <button type="button" disabled={locked} className={SECONDARY} aria-label="Attach images or style file" title="Attach images or style file" onClick={() => file.current?.click()}><Paperclip className="size-4" /></button>
             <select aria-label="AI model" disabled={locked} className={INPUT} value={model} onChange={(event) => setModel(event.target.value as keyof typeof MODELS)}>{Object.entries(MODELS).map(([id, info]) => <option key={id} value={id}>{info.name} · {info.cost} credits</option>)}</select>
-            <button type="button" className={`${PRIMARY} ml-auto`} disabled={locked || !instruction.trim() || lowBalance} onClick={send}><ArrowUp className="size-3.5" />Send · {MODELS[model].cost} + images</button>
+            <button type="button" className={`${PRIMARY} ml-auto`} disabled={locked || !instruction.trim() || lowBalance} onClick={send}><ArrowUp className="size-3.5" />Send <CreditCoinIcon className="size-4 shrink-0" />{MODELS[model].cost} + images</button>
           </div>
           <p className={`mt-1.5 ${MUTED}`}>{lowBalance ? "Not enough credits to send." : `${MODELS[model].cost} for text + ${IMAGE_COST} per automatic image. Max ${MODELS[model].cost + IMAGE_COST * MAX_AUTO_IMAGES} credits per send.`}</p>
         </footer>}

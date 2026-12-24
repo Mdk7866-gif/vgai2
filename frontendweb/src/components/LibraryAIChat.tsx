@@ -86,12 +86,6 @@ export function LibraryChatCard({ children, kind, id, name, onAttach, onDragItem
   );
 }
 
-export function LibraryChatToggle({ onOpen }: { onOpen: () => void }) {
-  return <button type="button" data-library-chat-toggle onClick={onOpen} className={`${SECONDARY} px-5 py-2.5 text-sm`}>
-    <Sparkles className="size-4 text-brand-600 dark:text-brand-400" /> AI Editor
-  </button>;
-}
-
 type Props<T> = {
   kind: LibraryChatKind;
   open: boolean | null;

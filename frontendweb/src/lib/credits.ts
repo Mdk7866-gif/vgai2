@@ -7,6 +7,7 @@
  * enforces it automatically:
  *   IMAGE_*     -> IMAGE_BASE_CREDIT_COST / IMAGE_PRO_CREDIT_COST (app/credits.py)
  *   LIBRARY_CHAT_TEXT_COST -> MODELS (app/routes/library_chats.py)
+ *   STUDIO_HELP_CREDIT_COST -> HELP_CREDIT_COST (app/routes/studio_help.py)
  *   ANIMATION_* -> ANIMATION_BASE_CREDIT_COST / ANIMATION_PRO_CREDIT_COST
  *                  (app/routes/project/animationgeneration.py)
  *   PROMPT_REWRITE_CREDIT_COST -> REWRITE_CREDIT_COST
@@ -19,7 +20,8 @@
 
 export const IMAGE_BASE_CREDIT_COST = 5;
 export const IMAGE_PRO_CREDIT_COST = 25;
-export const LIBRARY_CHAT_TEXT_COST = { "gpt-6-luna": 2, "gpt-6.2-sol": 4 } as const;
+export const LIBRARY_CHAT_TEXT_COST = { "gpt-6-luna": 2, "gpt-6.2-sol": 5 } as const;
+export const STUDIO_HELP_CREDIT_COST = 1;
 const ANIMATION_BASE_CREDIT_COST = 20;
 const ANIMATION_PRO_CREDIT_COST = 40;
 

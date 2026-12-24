@@ -19,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
+import CreditCoinIcon from "@/components/CreditCoinIcon";
 import { PROMPT_REWRITE_CREDIT_COST, animationCreditCost, imageCreditCost } from "@/lib/credits";
 import { AssetUnavailableError, downloadAsset, getFileExtension } from "@/lib/download";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
@@ -538,6 +539,9 @@ export const SceneCard = ({
       ? "Generate edit"
       : "Regenerate"
     : "Generate";
+  const imageActionCost = imageCreditCost(imageModelId) + (scene.generated_image_url && !hasEditedImagePrompt ? PROMPT_REWRITE_CREDIT_COST : 0);
+  const animationActionCost = animationCreditCost(animationModelId);
+  const previewColumnClass = `flex min-w-0 flex-col gap-1.5 ${is916 ? "sm:row-span-2 sm:grid sm:grid-rows-subgrid" : ""}`;
   const handleActivePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (activeTab === "image") setImagePrompt(e.target.value);
     else setAnimationPrompt(e.target.value);
@@ -719,9 +723,9 @@ export const SceneCard = ({
             </div>
           </div>
 
-          {/* Right: image + animation previews, aspect-ratio matched to the project's style template */}
-          <div className={`flex min-w-0 gap-3 ${is916 ? "flex-col sm:flex-row" : "flex-col"}`}>
-            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+          {/* Portrait previews share a header track, even when only one toolbar wraps. */}
+          <div className={`flex min-w-0 flex-col gap-3 ${is916 ? "sm:grid sm:grid-cols-2 sm:grid-rows-[auto_auto] sm:items-start sm:gap-y-1.5" : ""}`}>
+            <div className={previewColumnClass}>
               <div className="flex items-center justify-between gap-1 flex-wrap">
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
                   Image
@@ -751,7 +755,7 @@ export const SceneCard = ({
                         className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 hover:bg-brand-100 dark:hover:bg-brand-500/20 rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        {imageActionLabel} · {imageCreditCost(imageModelId) + (scene.generated_image_url && !hasEditedImagePrompt ? PROMPT_REWRITE_CREDIT_COST : 0)} credits
+                        {imageActionLabel} <CreditCoinIcon className="size-3.5 shrink-0" />{imageActionCost}<span className="sr-only"> credits</span>
                       </button>
                       <button
                         onClick={() => {
@@ -848,7 +852,7 @@ export const SceneCard = ({
               </div>
             </div>
 
-            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+            <div className={previewColumnClass}>
               <div className="flex items-center justify-between gap-1 flex-wrap">
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
                   Animation
@@ -874,7 +878,7 @@ export const SceneCard = ({
                         className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 hover:bg-brand-100 dark:hover:bg-brand-500/20 rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        {scene.generated_animation_url ? "Regenerate" : "Generate"}
+                        {scene.generated_animation_url ? "Regenerate" : "Generate"} <CreditCoinIcon className="size-3.5 shrink-0" />{animationActionCost}<span className="sr-only"> credits</span>
                       </button>
                       <button
                         onClick={() => animationFileInputRef.current?.click()}

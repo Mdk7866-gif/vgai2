@@ -5,9 +5,15 @@ Paths below are under `frontendweb/src/`. Read [the frontend instructions](../fr
 ## Shell and navigation
 
 - `app/layout.tsx` mounts theme, auth, credit and project providers and global dialogs. `app/(app)/layout.tsx` adds `MainLayout` (navbar, sidebar, content and footer). Keep browsing public. `requireAuth()` opens the login modal for protected actions; return early when it fails. `/login` is also available.
-- `AuthContext` distinguishes loading, signed out and signed in. Do not clear user data or flash a login prompt during initialization. Key account-dependent effects on stable identity, not refreshed session objects. `MainLayout` also keys the AI Editor by user ID so a switched account gets a fresh editor rather than inheriting another account's local drafts. [Access](shared/access.md) owns invite and revocation behavior.
+- `AuthContext` distinguishes loading, signed out and signed in. Do not clear user data or flash a login prompt during initialization. Key account-dependent effects on stable identity, not refreshed session objects. `MainLayout` keys AI Editor and Help by user ID so one account does not inherit another's local state. [Access](shared/access.md) owns invite and revocation behavior.
 - Home explains the workflow without triggering a paid call. The product update card in `HomePage.tsx` shows the current release label and a short user-facing summary. Signed-in users see newest-created projects, name search and incremental reveal. `ProjectsContext` is shared by Home, Sidebar and `/liked_projects`; optimistic likes must roll back on failure. Keep Home and Liked previews compact 16:9 with portrait images contained. Project-specific behavior: [workspace](workspace.md).
 - Use visible brand **vgAI2** and `hello@vgai2.com` for support. Founder identity and direct contact live in `lib/site.ts`, the about page, contact page and footer. Check `app/layout.tsx`, `robots.ts`, `sitemap.ts`, `manifest.ts`, social images and favicon for SEO changes. Public pages include home, about, pricing, terms, cancellation/refund, privacy and contact. The sitemap contains only canonical public URLs; omit modification dates unless they represent real page changes. Private studio routes export `noindex` and stay disallowed in `robots.ts`.
+
+- A bottom-right launcher opens either **AI Editor** (character sheets and style templates) or **vgAI2 Help** on any customer page. The panels share the same dock and stay mounted so switching modes or routes does not discard in-memory state. On narrow screens the dock takes over the content area instead of squeezing the page.
+
+## Studio Help
+
+`StudioHelp.tsx` calls the authenticated `POST /studio-help/messages` endpoint. It sends the question, up to the last three exchanges and an allowlisted page label, never a project ID, script or asset. The backend uses only the checked-in public `backend/app/vgai2_help.md` guide and answers in English, Hindi or Hinglish. It has no tools or account access. Keep the guide current when a user-visible workflow or price changes. Conversations are in memory for the current visit, separate from AI Editor workspaces, and clear on reload or account change. No Help database table is required. See [billing](billing.md) for the fixed charge and refund policy.
 
 ## UI conventions
 
