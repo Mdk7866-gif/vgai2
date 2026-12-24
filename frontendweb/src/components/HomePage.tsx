@@ -64,7 +64,7 @@ export default function Home() {
         <div className="min-w-0">
           <p className="eyebrow">{returning ? "Your video studio" : "AI video creation studio"}</p>
           <h1 className="mt-4 max-w-2xl text-balance text-4xl font-semibold leading-[1.08] tracking-[-.045em] text-slate-950 sm:text-5xl dark:text-white">
-            {returning ? `Welcome back${firstName ? `, ${firstName}` : ""}.` : <>Turn one script into a <span className="text-brand-600 dark:text-brand-300">complete visual workflow.</span></>}
+            {returning ? `Welcome back${firstName ? `, ${firstName}` : ""}.` : <>Turn your script into <span className="text-brand-600 dark:text-brand-300">editable video scenes.</span></>}
           </h1>
           <p className="mt-5 max-w-xl break-words text-base leading-7 text-slate-600 dark:text-slate-300">
             {returning ? "Continue a project below, or start a new story. Your characters and visual styles are ready to reuse." : "vgAI2 helps creators turn a script into scene-by-scene images and animations, then download organised assets for their editor. You stay in control of every scene."}
@@ -85,7 +85,9 @@ export default function Home() {
                 {creating ? "Creating project…" : returning ? "New project" : "Start with my script"}
               </button>
             )}
-            <Link href="/generate_script" className="studio-secondary"><BookOpenText className="h-4 w-4" />{returning ? "Script studio" : "Help me write a script"}</Link>
+            {user ? <Link href="/generate_script" className="studio-secondary"><BookOpenText className="h-4 w-4" />Script studio</Link> : (
+              <Link href="/how-it-works" className="studio-secondary"><BookOpenText className="h-4 w-4" />See how it works</Link>
+            )}
           </div>
           <p className="mt-4 text-xs leading-5 text-slate-500 dark:text-slate-400">{inviteOnly ? "Browse the tools now. An approved Google account is required to create." : "Creating a project does not spend credits. Generation costs are shown before you start."}</p>
         </div>

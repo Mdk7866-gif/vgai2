@@ -7,7 +7,7 @@ import { CreditBalanceProvider } from "@/context/CreditBalanceContext";
 import { ProjectsProvider } from "@/context/ProjectsContext";
 import LoginModal from "@/components/LoginModal";
 import AccessRevokedModal from "@/components/AccessRevokedModal";
-import { FOUNDER, SITE_DESCRIPTION, SITE_NAME, SITE_URL, SUPPORT_EMAIL } from "@/lib/site";
+import { FOUNDER, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, SUPPORT_EMAIL } from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -22,7 +22,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "vgAI2 | AI Video Creation Studio",
+    default: SITE_TITLE,
     template: "%s | vgAI2",
   },
   description: SITE_DESCRIPTION,
@@ -43,12 +43,12 @@ export const metadata: Metadata = {
     type: "website",
     locale: "en_US",
     siteName: SITE_NAME,
-    title: "vgAI2 | AI Video Creation Studio",
+    title: SITE_TITLE,
     description: SITE_DESCRIPTION,
   },
   twitter: {
     card: "summary_large_image",
-    title: "vgAI2 | AI Video Creation Studio",
+    title: SITE_TITLE,
     description: SITE_DESCRIPTION,
   },
 };

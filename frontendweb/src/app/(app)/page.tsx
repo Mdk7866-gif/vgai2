@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import HomePage from "@/components/HomePage";
-import { SITE_DESCRIPTION } from "@/lib/site";
+import { SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: { absolute: "vgAI2 | AI Video Creation Studio" },
+  title: { absolute: SITE_TITLE },
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
 };

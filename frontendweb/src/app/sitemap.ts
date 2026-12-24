@@ -3,6 +3,7 @@ import { SITE_URL } from "@/lib/site";
 
 const PUBLIC_PAGES = [
   "/",
+  "/how-it-works",
   "/about",
   "/pricing",
   "/terms-and-conditions",

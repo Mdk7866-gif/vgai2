@@ -1,5 +1,6 @@
 export const SITE_URL = "https://vgai2.com";
 export const SITE_NAME = "vgAI2";
+export const SITE_TITLE = `${SITE_NAME} | AI Script-to-Scene Video Studio`;
 export const SUPPORT_EMAIL = "hello@vgai2.com";
 
 export const FOUNDER = {
@@ -12,4 +13,4 @@ export const FOUNDER = {
 } as const;
 
 export const SITE_DESCRIPTION =
-  "vgAI2 is an AI video creation studio founded by Mujahid Khan. Turn a script into editable scenes, reusable characters and styles, then generate and download images and animations for your editor.";
+  "Turn a script into editable video scenes with vgAI2. Reuse characters and visual styles, generate images and animations, and download assets for your editor.";
