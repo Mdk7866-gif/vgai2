@@ -59,8 +59,13 @@ class CancelGenerationRequest(BaseModel):
     kind: GenerationKind
 
 
+SceneScriptFormat = Literal["narration", "dialogue"]
+SceneNarrationCheck = Literal["matched", "speaker_labels_omitted", "approved_mismatch"]
+
+
 class GenerateScenesAutomaticRequest(BaseModel):
     project_id: str
+    script_format: SceneScriptFormat = "narration"
     review_narration_mismatch: bool = False
 
 
@@ -84,6 +89,7 @@ class GenerateScenesManualRequest(BaseModel):
     # The structured JSON the user pasted back after running our prompt through
     # ChatGPT themselves. Parsed defensively — see freescripttoscenesplitter.py.
     raw_response: str
+    script_format: SceneScriptFormat = "narration"
     review_narration_mismatch: bool = False
     narration_confirmation: str | None = Field(default=None, min_length=64, max_length=64)
 
@@ -110,6 +116,7 @@ class GenerateScenesResponse(BaseModel):
     # scenesplitcommon.py's persist_scene_split), returned explicitly so the
     # frontend can clear its stale thumbnail without a separate re-fetch.
     thumbnail_image_url: str | None
+    narration_check: SceneNarrationCheck
     credits_spent: float
     credits_remaining: float
 

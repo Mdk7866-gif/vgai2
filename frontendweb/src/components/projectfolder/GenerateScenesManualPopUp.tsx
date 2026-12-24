@@ -9,7 +9,7 @@ import { copyImagesToClipboard } from "@/lib/download";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import type { Project, ProjectCharacter } from "@/types/project";
-import type { GenerateScenesResponse, SceneSplitResult, SceneSplitReview } from "@/types/scene";
+import type { GenerateScenesResponse, SceneScriptFormat, SceneSplitResult, SceneSplitReview } from "@/types/scene";
 
 // Mirrors app/routes/project/scenesplitcommon.py — 1 credit per 200 script
 // words. The backend charges before this popup opens; this is display-only.
@@ -147,6 +147,7 @@ interface GenerateScenesManualPopUpProps {
   onClose: () => void;
   project: Project;
   projectCharacters: ProjectCharacter[];
+  scriptFormat: SceneScriptFormat;
   onGenerated: (data: GenerateScenesResponse) => void;
 }
 
@@ -154,7 +155,7 @@ interface GenerateScenesManualPopUpProps {
  * SceneSplitDraft/SceneDraft/VideoMetadataDraft pydantic models expect (see
  * scenesplitcommon.py + freescripttoscenesplitter.py's parser) — if either side's
  * schema changes, keep this in sync. */
-function buildManualPrompt(project: Project, characters: ProjectCharacter[]): string {
+function buildManualPrompt(project: Project, characters: ProjectCharacter[], scriptFormat: SceneScriptFormat): string {
   const styleBrief = [
     `Style template name: ${project.snapshot_styletemplate_name ?? ""}`,
     `Image style prompt: ${project.snapshot_styletemplate_image_prompt ?? ""}`,
@@ -201,7 +202,9 @@ Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JS
 Rules:
 - Cover the ENTIRE script in order, with no gaps or overlaps. scene_number starts at 1.
 - Each scene_text must be a contiguous, verbatim slice of the spoken narration from Full script, starting where the previous scene ended (apart from whitespace between scenes). Preserve spelling, capitalization, numbers, quotes, punctuation, and internal spaces and line breaks. Do not paraphrase, correct, omit, repeat, or rearrange spoken text. Include short standalone lines too.
-- For dialogue, strip only leading speaker labels: for "Sana: Hi, Ayesha!" the scene_text is "Hi, Ayesha!". Keep spoken names, ordinary headings, and inline colons. Use labels to identify speakers and listeners in visual prompts. Leave ambiguous labels untouched.
+- Script format: ${scriptFormat === "dialogue"
+  ? 'Dialogue. Strip only clear leading speaker labels: for "Sana: Hi, Ayesha!" scene_text is "Hi, Ayesha!". Keep spoken names, ordinary headings, inline colons, and ambiguous labels. Prefer a scene boundary at a change of speaker. Identify who speaks and who listens in image and animation prompts; do not imply listeners speak.'
+  : 'Narration. Copy all text verbatim, including headings, line-leading labels, and colons.'}
 - Before returning, compare the scene_text values against the spoken text of Full script, from the first line through the last, and fix every mismatch.
 - Never break inside a sentence. A sentence ends at a period, exclamation mark, or question mark. A short sentence may join the next complete sentence. A long sentence stays whole even when it passes the density target.
 - Scene density is a target for how often to start a new scene, not permission to cut a sentence. The density band is the default pace. If the style description names its own opening length and a later length, use those soft targets instead. Keep about the first 10 to 15 scenes near the shorter range it names, then move toward the longer range it names. A long sentence still stays whole.
@@ -238,6 +241,7 @@ export const GenerateScenesManualPopUp = ({
   onClose,
   project,
   projectCharacters,
+  scriptFormat,
   onGenerated,
 }: GenerateScenesManualPopUpProps) => {
   const { setBalance, refreshBalance } = useCreditBalance();
@@ -251,7 +255,7 @@ export const GenerateScenesManualPopUp = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [review, setReview] = useState<SceneSplitReview | null>(null);
 
-  const prompt = useMemo(() => buildManualPrompt(project, projectCharacters), [project, projectCharacters]);
+  const prompt = useMemo(() => buildManualPrompt(project, projectCharacters, scriptFormat), [project, projectCharacters, scriptFormat]);
   const cost = Math.ceil(countWords(project.script ?? "") / WORDS_PER_CREDIT_MANUAL) || 0;
 
   const handleCopyPrompt = async () => {
@@ -318,7 +322,7 @@ export const GenerateScenesManualPopUp = ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          project_id: project.id, raw_response: preparedResponse.json,
+          project_id: project.id, raw_response: preparedResponse.json, script_format: scriptFormat,
           review_narration_mismatch: true, narration_confirmation: review?.narration_confirmation,
         }),
       });

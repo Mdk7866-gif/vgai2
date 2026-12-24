@@ -84,10 +84,11 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
             table.delete.assert_not_called()
             table.update.assert_not_called()
             self.remove_asset.assert_not_awaited()
-            await manual.generate_scenes_manual(GenerateScenesManualRequest(
+            saved = await manual.generate_scenes_manual(GenerateScenesManualRequest(
                 project_id="project", raw_response=review.raw_response,
                 narration_confirmation=review.narration_confirmation,
             ), self.user)
+        self.assertEqual(saved.narration_check, "approved_mismatch")
         build.assert_called_once()
         self.reserve.assert_called_once()
         self.refund.assert_not_called()
@@ -110,7 +111,7 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Breakdown:", review.message)
         altered_draft = make_draft(LINES[:-1]).model_dump_json()
         original_script = self.project["script"]
-        for case in ("script", "media", "draft", "project"):
+        for case in ("script", "media", "draft", "project", "format"):
             with self.subTest(case=case):
                 self.project["script"] = "A changed script." if case == "script" else original_script
                 self.project["id"] = "another-project" if case == "project" else "project"
@@ -120,6 +121,7 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
                         project_id=self.project["id"],
                         raw_response=altered_draft if case == "draft" else review.raw_response,
                         narration_confirmation=review.narration_confirmation,
+                        script_format="dialogue" if case == "format" else "narration",
                     ), self.user)
                 self.assertEqual(caught.exception.status_code, 409)
         table.delete.assert_not_called()
@@ -155,7 +157,10 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         table.insert.return_value.execute.return_value.data = []
         for lines in (labeled, spoken):
             with self.subTest(lines=lines):
-                await common.persist_scene_split(self.project, [], make_draft(lines))
+                _, _, narration_check = await common.persist_scene_split(
+                    self.project, [], make_draft(lines), script_format="dialogue",
+                )
+                self.assertEqual(narration_check, "speaker_labels_omitted")
                 self.assertEqual(tuple(row["scene_text"] for row in table.insert.call_args.args[0]), spoken)
                 self.assertNotIn("script", table.update.call_args.args[0])
         self.assertEqual(self.project["script"], "\r\n".join(labeled))
@@ -166,8 +171,45 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         table.select.return_value.eq.return_value.execute.return_value.data = []
         table.insert.return_value.execute.return_value.data = []
         await common.persist_scene_split(self.project, [{"id": "sana", "snapshot_name": "Sana"}],
-                                         make_draft(("Offer ends at 9:30.", "Tell Sana: leave now.")))
+                                         make_draft(("Offer ends at 9:30.", "Tell Sana: leave now.")),
+                                         script_format="dialogue")
         self.assertEqual(table.insert.call_args.args[0][1]["scene_text"], "Tell Sana: leave now.")
+
+    async def test_narration_requires_review_if_the_model_drops_repeated_finance_headings(self):
+        self.project["script"] = "Interest Rate: Keep it at 4.5%.\nInterest Rate: Compare it each month."
+        draft = make_draft(("Keep it at 4.5%.", "Compare it each month."))
+        table = self.storage.table.return_value
+        table.select.return_value.eq.return_value.execute.return_value.data = []
+        with patch.object(manual, "get_balance", return_value=10):
+            review = await manual.generate_scenes_manual(GenerateScenesManualRequest(
+                project_id="project", raw_response=draft.model_dump_json(), review_narration_mismatch=True,
+            ), self.user)
+        self.assertEqual(review.status, "review_required")
+        self.assertIn("Interest Rate:", review.message)
+        table.delete.assert_not_called()
+        self.remove_asset.assert_not_awaited()
+
+    async def test_dialogue_review_still_flags_changed_words_and_saves_the_reviewed_text(self):
+        self.project["script"] = "Sana: Ayesha, I saw three deer.\nSana: We went home."
+        draft = make_draft(("Ayesha, I saw two deer.", "We went home."))
+        table = self.storage.table.return_value
+        table.select.return_value.eq.return_value.execute.return_value.data = []
+        table.insert.return_value.execute.return_value.data = []
+        with patch.object(manual, "get_balance", return_value=10):
+            review = await manual.generate_scenes_manual(GenerateScenesManualRequest(
+                project_id="project", raw_response=draft.model_dump_json(), review_narration_mismatch=True, script_format="dialogue",
+            ), self.user)
+            self.assertEqual(review.status, "review_required")
+            self.assertIn("Saved script:", review.message)
+            self.assertIn("Breakdown:", review.message)
+            table.delete.assert_not_called()
+            self.remove_asset.assert_not_awaited()
+            saved = await manual.generate_scenes_manual(GenerateScenesManualRequest(
+                project_id="project", raw_response=review.raw_response, script_format="dialogue",
+                narration_confirmation=review.narration_confirmation,
+            ), self.user)
+        self.assertEqual(saved.narration_check, "approved_mismatch")
+        self.assertEqual(table.insert.call_args.args[0][0]["scene_text"], "Ayesha, I saw two deer.")
 
     async def test_automatic_refunds_if_script_changed_while_ai_worked(self):
         self.get_automatic_project.side_effect = [self.project, {**self.project, "script": "A newer script."}]

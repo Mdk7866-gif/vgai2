@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { FileDown, Users, LogIn, Library } from "lucide-react";
+import { FileDown, Users, LogIn, Library, Plus } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
 import { LibraryChatCard } from "@/components/LibraryAIChat";
@@ -189,7 +189,7 @@ export default function CharactersPage() {
     }
   };
 
-  const handleEditClick = (character: Character) => {
+  const openCharacterForm = (character: Character | null) => {
     if (!requireAuth()) return;
     setEditingCharacter(character);
     setPopupKey((k) => k + 1);
@@ -244,6 +244,8 @@ export default function CharactersPage() {
   };
 
   const handleFormSubmit = async (values: CharacterFormValues) => {
+    if (submitting) return;
+    if (values.name.length > 200) throw new Error("Name must be 200 characters or fewer.");
     setSubmitting(true);
     try {
       const formData = new FormData();
@@ -259,6 +261,12 @@ export default function CharactersPage() {
         });
         const updated: Character = await res.json();
         setCharacters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      } else {
+        const res = await authFetch("/characters/create", { method: "POST", body: formData });
+        const created: Character = await res.json();
+        setCharacters((prev) => [created, ...prev]);
+        setQuery("");
+        setPage(1);
       }
       setPopupOpen(false);
     } finally {
@@ -279,6 +287,15 @@ export default function CharactersPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full">
+          <button
+            type="button"
+            onClick={() => openCharacterForm(null)}
+            disabled={authLoading || (!!user && loading)}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-action px-5 py-2.5 font-medium text-action-foreground shadow-sm transition-colors hover:bg-action-hover disabled:opacity-60 sm:flex-none cursor-pointer"
+          >
+            <Plus className="size-5" aria-hidden="true" />
+            Add Character
+          </button>
           {/* Reserves the same slot/size whether the catalog is still loading,
               loaded with entries, or (rarely) empty/failed — swapping this in
               only once `defaults.length > 0` resolves would show the header row
@@ -342,9 +359,7 @@ export default function CharactersPage() {
           </div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white">No characters yet</h2>
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm">
-            {defaults.length > 0
-              ? "Browse the Starter Characters above, or add your own from scratch."
-              : "Use the AI Editor in the bottom-right corner to create your first character sheet."}
+            Upload your own character sheet with Add Character, or create one with the AI Editor.
           </p>
         </div>
       ) : totalItems === 0 ? (
@@ -360,7 +375,7 @@ export default function CharactersPage() {
               <LibraryChatCard key={character.id} id={character.id} name={character.name} kind="character" onAttach={attachToChat} onDragItem={revealDropTarget}>
                 <CharacterCard
                   character={character}
-                  onEdit={handleEditClick}
+                  onEdit={openCharacterForm}
                   onDelete={handleDeleteClick}
                   onToggleDefault={handleToggleDefault}
                   onShareError={(message) => setAlert({ title: "Could not share character", message })}
@@ -380,13 +395,11 @@ export default function CharactersPage() {
         </div>
       )}
 
-      {/* Both remount counters start at 0, so the keys are namespaced per popup —
-          two siblings keyed plain `0` collide in React's sibling reconciliation. */}
       <EditCharacterCardPopUp
-        key={`edit-${popupKey}`}
+        key={`character-form-${popupKey}`}
         isOpen={popupOpen}
         onClose={() => setPopupOpen(false)}
-        mode="edit"
+        mode={editingCharacter ? "edit" : "create"}
         character={editingCharacter}
         onSubmit={handleFormSubmit}
         submitting={submitting}

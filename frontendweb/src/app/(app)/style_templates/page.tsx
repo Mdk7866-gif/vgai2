@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Palette, LogIn, Library, FileDown } from "lucide-react";
+import { Palette, LogIn, Library, FileDown, Plus } from "lucide-react";
 import CardGridSkeleton from "@/components/CardGridSkeleton";
 import LibrarySearch from "@/components/LibrarySearch";
 import { LibraryChatCard } from "@/components/LibraryAIChat";
@@ -239,7 +239,7 @@ export default function StyleTemplatesPage() {
     }
   };
 
-  const handleEditClick = (template: StyleTemplate) => {
+  const openStyleForm = (template: StyleTemplate | null) => {
     if (!requireAuth()) return;
     setEditingTemplate(template);
     setPopupKey((k) => k + 1);
@@ -312,6 +312,8 @@ export default function StyleTemplatesPage() {
   };
 
   const handleFormSubmit = async (values: StyleTemplateFormValues) => {
+    if (submitting) return;
+    if (values.name.length > 200) throw new Error("Name must be 200 characters or fewer.");
     setSubmitting(true);
     try {
       const payload = {
@@ -343,6 +345,19 @@ export default function StyleTemplatesPage() {
             return updated.is_default ? { ...t, is_default: false } : t;
           })
         );
+      } else {
+        const res = await authFetch("/styletemplates/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const created: StyleTemplate = await res.json();
+        setTemplates((prev) => [created, ...prev.map((t) =>
+          created.is_default && t.is_default ? { ...t, is_default: false } : t
+        )]);
+        setQuery("");
+        setAspectFilter("all");
+        setPage(1);
       }
       setPopupOpen(false);
     } finally {
@@ -363,6 +378,15 @@ export default function StyleTemplatesPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full">
+          <button
+            type="button"
+            onClick={() => openStyleForm(null)}
+            disabled={authLoading || (!!user && loading)}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-action px-5 py-2.5 font-medium text-action-foreground shadow-sm transition-colors hover:bg-action-hover disabled:opacity-60 sm:flex-none cursor-pointer"
+          >
+            <Plus className="size-5" aria-hidden="true" />
+            Add Style Template
+          </button>
           {/* Reserves the same slot/size whether the catalog is still loading,
               loaded with entries, or (rarely) empty/failed — swapping this in
               only once `defaults.length > 0` resolves caused every page load
@@ -446,9 +470,7 @@ export default function StyleTemplatesPage() {
           </div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white">No style templates yet</h2>
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-sm">
-            {defaults.length > 0
-              ? "Browse the Starter Templates above, or build your own from scratch."
-              : "Use the AI Editor in the bottom-right corner to create your first style template."}
+            Write your own prompts with Add Style Template, or create a style with the AI Editor.
           </p>
         </div>
       ) : (
@@ -490,7 +512,7 @@ export default function StyleTemplatesPage() {
                   <LibraryChatCard key={template.id} id={template.id} name={template.name} kind="style" onAttach={attachToChat} onDragItem={revealDropTarget}>
                     <StyleTemplateCard
                       template={template}
-                      onEdit={handleEditClick}
+                      onEdit={openStyleForm}
                       onDelete={handleDeleteClick}
                       onToggleDefault={handleToggleDefault}
                       togglingDefault={togglingDefaultId === template.id}
@@ -512,13 +534,11 @@ export default function StyleTemplatesPage() {
         </div>
       )}
 
-      {/* Both remount counters start at 0, so the keys are namespaced per popup —
-          two siblings keyed plain `0` collide in React's sibling reconciliation. */}
       <EditStyleTemplateCardPopUp
-        key={`edit-${popupKey}`}
+        key={`style-form-${popupKey}`}
         isOpen={popupOpen}
         onClose={() => setPopupOpen(false)}
-        mode="edit"
+        mode={editingTemplate ? "edit" : "create"}
         template={editingTemplate}
         onSubmit={handleFormSubmit}
         submitting={submitting}

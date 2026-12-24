@@ -4,8 +4,8 @@ Routes `/characters` and `/style_templates` pair pages in `frontendweb/src/app/(
 
 ## Create and edit
 
-- The grids keep manual Edit for existing items and keep imports and starter catalogs. Create new character sheets and style templates in the shared AI Editor instead of a blank manual form. Completed AI work is not refunded just because a draft was abandoned.
-- A personal style editor accepts uploaded previews or generates 1–4 distinct scenes based on the template brief, image prompt and `best_for`. The editor and chat use the same parallel Flare batch; generation and upload overlap, and the gallery appears in intended order once every image finishes. A failed batch preserves the existing gallery, removes any new uploads and refunds the batch. A successfully generated but abandoned draft can leave uploads behind. Follow [asset ownership](shared/media.md).
+- Use **Add Character** to upload a character sheet and enter its name and description. Use **Add Style Template** to write image and animation prompts and set a description, aspect ratio, scene density, and optional gallery. Both forms save to the signed-in user's library without AI or a credit charge. Imports, starter catalogs, manual Edit, and the shared AI Editor remain available. Completed AI work is not refunded just because a draft was abandoned.
+- A personal style editor accepts uploaded previews, and when editing a saved style it can also generate 1–4 distinct scenes based on the template brief, image prompt and `best_for`. The editor and chat use the same parallel Flare batch; generation and upload overlap, and the gallery appears in intended order once every image finishes. A failed batch preserves the existing gallery, removes any new uploads and refunds the batch. A successfully generated but abandoned draft can leave uploads behind. Follow [asset ownership](shared/media.md).
 
 ## AI editor
 

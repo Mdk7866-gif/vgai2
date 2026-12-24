@@ -21,6 +21,8 @@ export interface Scene {
   updated_at: string;
 }
 
+export type SceneScriptFormat = "narration" | "dialogue";
+
 /** Shared response shape for both /generate_automatic and /generate_manual —
  * same fields either way, only how the scene split was produced differs. */
 export interface GenerateScenesResponse {
@@ -31,6 +33,7 @@ export interface GenerateScenesResponse {
   thumbnail_prompt: string;
   /** Always null — re-splitting discards the previous batch's thumbnail. */
   thumbnail_image_url: string | null;
+  narration_check?: "matched" | "speaker_labels_omitted" | "approved_mismatch";
   credits_spent: number;
   credits_remaining: number;
 }

@@ -27,13 +27,17 @@ from app.routes.project.scenesplitcommon import (
     persist_scene_split,
     scene_split_review,
 )
-from app.schemas.scene import GenerateScenesAutomaticRequest, GenerateScenesResponse, InvolvedCharacterRef, Scene, SceneSplitReview
+from app.schemas.scene import (
+    GenerateScenesAutomaticRequest, GenerateScenesResponse, InvolvedCharacterRef, Scene, SceneScriptFormat, SceneSplitReview,
+)
 from app.supabase import supabase
 
 router = APIRouter(prefix="/projects/scenes", tags=["scenes"])
 
 
-async def _build_scene_split_draft(project: dict, characters: list[dict], script: str) -> SceneSplitDraft:
+async def _build_scene_split_draft(
+    project: dict, characters: list[dict], script: str, script_format: SceneScriptFormat,
+) -> SceneSplitDraft:
     api_key = SecretStr(settings.CHATGPT_PAID_API_KEY) if settings.CHATGPT_PAID_API_KEY else None
     if project["llm_model_id"] == "pro":
         llm = ChatOpenAI(
@@ -58,7 +62,7 @@ async def _build_scene_split_draft(project: dict, characters: list[dict], script
 
     try:
         draft = await structured_llm.ainvoke(
-            [SystemMessage(content=SCENE_SPLIT_SYSTEM_MESSAGE), HumanMessage(content=human)]
+            [SystemMessage(content=f"{SCENE_SPLIT_SYSTEM_MESSAGE}\n\nSelected script format: {script_format}."), HumanMessage(content=human)]
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Failed to split script into scenes: {e}")
@@ -98,7 +102,7 @@ async def generate_scenes_automatic(
         current_user.id, project["id"], project["name"], "llm", cost, "splitting the script into scenes"
     )
     try:
-        draft = await _build_scene_split_draft(project, characters, script)
+        draft = await _build_scene_split_draft(project, characters, script, payload.script_format)
         latest_project = _get_owned_project(payload.project_id, current_user.id)
         if (latest_project.get("script") or "").strip() != script:
             raise HTTPException(
@@ -110,14 +114,16 @@ async def generate_scenes_automatic(
         raise
 
     try:
-        inserted_scenes, scene_characters_rows = await persist_scene_split(latest_project, characters, draft)
+        inserted_scenes, scene_characters_rows, narration_check = await persist_scene_split(
+            latest_project, characters, draft, script_format=payload.script_format,
+        )
     except SceneSplitInvalid as exc:
         refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
         raise HTTPException(status_code=502, detail=f"The AI returned an unusable breakdown. {exc} Credits were refunded.") from exc
     except SceneNarrationMismatch as exc:
         if payload.review_narration_mismatch:
             try:
-                return scene_split_review(latest_project, characters, draft, str(exc), cost, new_balance)
+                return scene_split_review(latest_project, characters, draft, str(exc), cost, new_balance, payload.script_format)
             except Exception:
                 refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)
                 raise
@@ -147,6 +153,7 @@ async def generate_scenes_automatic(
         tags_of_video=draft.metadata.tags,
         thumbnail_prompt=draft.metadata.thumbnail_prompt,
         thumbnail_image_url=None,
+        narration_check=narration_check,
         credits_spent=cost,
         credits_remaining=new_balance,
     )

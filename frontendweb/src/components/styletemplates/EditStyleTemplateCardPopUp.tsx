@@ -97,7 +97,7 @@ export const EditStyleTemplateCardPopUp = ({
   // Advanced settings — on create, seeded with generic defaults (editable/
   // replaceable) so a user who never opens this section still gets usable
   // values; on edit, always show the template's actual saved values.
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(mode === "create");
   const [description, setDescription] = useState(
     template?.description ?? (mode === "create" ? DEFAULT_DESCRIPTION : "")
   );
@@ -252,7 +252,7 @@ export const EditStyleTemplateCardPopUp = ({
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
         className="absolute inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-md"
-        onClick={() => !submitting && onClose()}
+        onClick={() => !submitting && !uploadingDemoImage && !generatingDemoImage && onClose()}
       />
 
       <form
@@ -265,7 +265,8 @@ export const EditStyleTemplateCardPopUp = ({
           </h2>
           <button
             type="button"
-            onClick={() => !submitting && onClose()}
+            onClick={() => !submitting && !uploadingDemoImage && !generatingDemoImage && onClose()}
+            disabled={submitting || uploadingDemoImage || generatingDemoImage}
             aria-label="Close"
             className="p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors cursor-pointer"
           >
@@ -442,7 +443,11 @@ export const EditStyleTemplateCardPopUp = ({
                 {!isProjectScope && (
                 <div>
                   <p className={labelClass}>Demo gallery <span className="font-normal text-slate-500">({demoImageUrls.length}/4)</span></p>
-                  <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">Each generated image shows a different scene in this style. A new batch replaces the gallery below; save to keep it.</p>
+                  <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                    {mode === "create"
+                      ? "Optional: upload up to four example images. The first image is the cover."
+                      : "Each generated image shows a different scene in this style. A new batch replaces the gallery below; save to keep it."}
+                  </p>
                   {demoImageUrls.length > 0 && <ul className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {demoImageUrls.map((url, index) => <li key={url} className="overflow-hidden rounded-xl border border-slate-200 dark:border-white/15">
                       <div className="relative aspect-video bg-slate-100 dark:bg-slate-950"><Image src={url} alt={`Demo ${index + 1}`} fill unoptimized className="object-contain" /></div>
@@ -458,16 +463,18 @@ export const EditStyleTemplateCardPopUp = ({
                       className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold disabled:opacity-50 dark:border-white/15">
                       {uploadingDemoImage ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />} Upload image
                     </button>
-                    <select aria-label="Number of demo images" className="rounded-lg border border-slate-200 bg-transparent px-2 py-1.5 text-xs dark:border-white/15" value={demoCount} onChange={(e) => setDemoCount(Number(e.target.value))} disabled={generatingDemoImage || uploadingDemoImage}>
-                      {[1, 2, 3, 4].map((count) => <option key={count} value={count}>{count} {count === 1 ? "image" : "images"}</option>)}
-                    </select>
-                    <button type="button" onClick={handleGenerateDemoImage}
-                      disabled={uploadingDemoImage || generatingDemoImage || !imagePrompt.trim() || imagePromptOverLimit || (balance !== null && balance < demoCost)}
-                      className="flex items-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:opacity-50">
-                      {generatingDemoImage ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-                      {generatingDemoImage ? "Generating…" : "Generate"} <CreditCoinIcon className="size-3.5" /> {demoCost} credits
-                    </button>
-                    {balance !== null && balance < demoCost && <span className="text-xs text-red-600 dark:text-red-400">Not enough credits</span>}
+                    {mode === "edit" && <>
+                      <select aria-label="Number of demo images" className="rounded-lg border border-slate-200 bg-transparent px-2 py-1.5 text-xs dark:border-white/15" value={demoCount} onChange={(e) => setDemoCount(Number(e.target.value))} disabled={generatingDemoImage || uploadingDemoImage}>
+                        {[1, 2, 3, 4].map((count) => <option key={count} value={count}>{count} {count === 1 ? "image" : "images"}</option>)}
+                      </select>
+                      <button type="button" onClick={handleGenerateDemoImage}
+                        disabled={uploadingDemoImage || generatingDemoImage || !imagePrompt.trim() || imagePromptOverLimit || (balance !== null && balance < demoCost)}
+                        className="flex items-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:opacity-50">
+                        {generatingDemoImage ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                        {generatingDemoImage ? "Generating…" : "Generate"} <CreditCoinIcon className="size-3.5" /> {demoCost} credits
+                      </button>
+                      {balance !== null && balance < demoCost && <span className="text-xs text-red-600 dark:text-red-400">Not enough credits</span>}
+                    </>}
                   </div>
                 </div>
                 )}
@@ -550,7 +557,7 @@ export const EditStyleTemplateCardPopUp = ({
           </div>
         </div>
 
-        {error && <p className="px-6 text-sm text-red-600 dark:text-red-400">{error}</p>}
+        {error && <p role="alert" className="px-6 text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         <div className="mt-4 px-6 py-4 flex items-center justify-end gap-2.5 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-100 dark:border-slate-700/50">
           <button

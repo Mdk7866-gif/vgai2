@@ -125,8 +125,9 @@ async def generate_scenes_manual(
     ).data)
 
     try:
-        inserted_scenes, scene_characters_rows = await persist_scene_split(
-            project, characters, draft, narration_confirmation=payload.narration_confirmation,
+        inserted_scenes, scene_characters_rows, narration_check = await persist_scene_split(
+            project, characters, draft, script_format=payload.script_format,
+            narration_confirmation=payload.narration_confirmation,
         )
     except SceneSplitStale as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -134,7 +135,7 @@ async def generate_scenes_manual(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SceneNarrationMismatch as exc:
         if payload.review_narration_mismatch:
-            return scene_split_review(project, characters, draft, str(exc), 0, get_balance(current_user.id))
+            return scene_split_review(project, characters, draft, str(exc), 0, get_balance(current_user.id), payload.script_format)
         raise HTTPException(
             status_code=422,
             detail=f"The scenes don’t match your saved script. {exc} Correct the JSON and paste it again; existing scenes are unchanged.",
@@ -160,6 +161,7 @@ async def generate_scenes_manual(
         tags_of_video=draft.metadata.tags,
         thumbnail_prompt=draft.metadata.thumbnail_prompt,
         thumbnail_image_url=None,
+        narration_check=narration_check,
         # Nothing charged in this step — see the docstring above. credits_remaining
         # just reflects the current balance for the frontend to resync against.
         credits_spent=0,

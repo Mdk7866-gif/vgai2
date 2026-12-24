@@ -43,6 +43,7 @@ import type { Project, ProjectCharacter } from "@/types/project";
 import type {
   Scene,
   GenerateScenesResponse,
+  SceneScriptFormat,
   SceneSplitResult,
   SceneSplitReview,
   GenerateImagesManualResponse,
@@ -127,7 +128,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [generatingScenes, setGeneratingScenes] = useState(false);
-  const [sceneReview, setSceneReview] = useState<{ projectId: string; draft: SceneSplitReview } | null>(null);
+  const [splitFormat, setSplitFormat] = useState<{ projectId: string; format: SceneScriptFormat } | null>(null);
+  const scriptFormat = splitFormat?.projectId === projectId ? splitFormat.format : "narration";
+  const [sceneReview, setSceneReview] = useState<{ projectId: string; draft: SceneSplitReview; format: SceneScriptFormat } | null>(null);
+  const [narrationReport, setNarrationReport] = useState<{ projectId: string; message: string } | null>(null);
   const [sceneReviewError, setSceneReviewError] = useState("");
   const [savingSceneReview, setSavingSceneReview] = useState(false);
   const sceneReviewInFlight = useRef(false);
@@ -379,13 +383,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       const res = await authFetch("/projects/scenes/generate_automatic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: project.id, review_narration_mismatch: true }),
+        body: JSON.stringify({ project_id: project.id, script_format: scriptFormat, review_narration_mismatch: true }),
       });
       const data: SceneSplitResult = await res.json();
       setBalance(data.credits_remaining);
       if ("status" in data) {
         setSceneReviewError("");
-        setSceneReview({ projectId: project.id, draft: data });
+        setSceneReview({ projectId: project.id, draft: data, format: scriptFormat });
         return;
       }
       handleScenesGenerated(data);
@@ -399,6 +403,14 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   };
 
   const handleScenesGenerated = (data: GenerateScenesResponse) => {
+    const message = data.narration_check === "speaker_labels_omitted"
+      ? "Spoken text matches the saved script. Only recognized speaker labels were omitted from the scenes."
+      : data.narration_check === "approved_mismatch"
+        ? "Saved with the narration differences you approved. The original script is unchanged."
+        : data.narration_check === "matched"
+          ? "Scene text matches the saved script."
+          : null;
+    setNarrationReport(message ? { projectId, message } : null);
     setScenes(data.scenes);
     setSetupCollapsed(true);
     setProject((prev) =>
@@ -426,7 +438,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          project_id: sceneReview.projectId, raw_response: sceneReview.draft.raw_response,
+          project_id: sceneReview.projectId, raw_response: sceneReview.draft.raw_response, script_format: sceneReview.format,
           narration_confirmation: sceneReview.draft.narration_confirmation,
         }),
       });
@@ -856,6 +868,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             {setupOpen ? "Collapse" : "Edit setup"}<ChevronDown className={`size-4 ${setupOpen ? "rotate-180" : ""}`} />
           </button>}
         </div>
+        {narrationReport?.projectId === projectId && (
+          <p role="status" className="border-t border-brand-100 px-4 py-2.5 text-xs text-slate-700 dark:border-white/10 dark:text-slate-300 sm:px-5">
+            {narrationReport.message}
+          </p>
+        )}
         <div id="project-setup" hidden={!setupOpen} className="space-y-4 p-4 sm:p-5">
       <div className="flex flex-col lg:flex-row gap-4">
         <div className="flex-1 flex flex-col gap-1.5 min-w-0">
@@ -875,7 +892,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               {wordCount.toLocaleString()} words
             </span>
           </div>
-          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Changes save automatically (4,000 words maximum). For dialogue, put each speaker on a new line, like “Sana: …”. Recognized labels stay in your script but are left out of scene narration.</p>
+          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Changes save automatically (4,000 words maximum). The saved script is not changed by scene splitting.</p>
           {scriptWordsOverLimit > 0 && (
             <p role="alert" aria-live="polite" className="text-xs font-medium leading-5 text-red-600 dark:text-red-400">
               Please reduce your script by {scriptWordsOverLimit.toLocaleString()} words. Scripts are limited to 4,000 words.
@@ -930,6 +947,27 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             <span className="flex-1 min-w-0 text-[13.5px] font-medium text-slate-700 dark:text-slate-200">Advanced Settings</span>
           </button>
         </div>
+      </div>
+
+      <div className="max-w-xl space-y-1.5">
+        <label htmlFor="scene-script-format" className="block text-sm font-medium text-slate-700 dark:text-slate-200">Script format</label>
+        <select
+          id="scene-script-format"
+          aria-describedby="scene-script-format-help"
+          value={scriptFormat}
+          onChange={(event) => setSplitFormat({ projectId, format: event.target.value === "dialogue" ? "dialogue" : "narration" })}
+          disabled={generatingScenes || chargingManualScenes || manualScenesPopupOpen || sceneReview?.projectId === projectId || savingSceneReview}
+          className="max-w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-border dark:bg-surface dark:text-slate-100"
+        >
+          <option value="narration">Narration — keep every word</option>
+          <option value="dialogue">Dialogue — omit speaker labels only</option>
+        </select>
+        <p id="scene-script-format-help" className="text-xs text-slate-500 dark:text-slate-400">
+          {scriptFormat === "dialogue"
+            ? "For stories, skits, or ads. Start each turn on a new line, like “Sana: …”. Speaker labels stay in the original script."
+            : "For explainers, finance videos, or any script you want copied verbatim, including headings and colons."}
+          {" Any narration difference requires review before replacing scenes."}
+        </p>
       </div>
 
       {!hasStyleTemplate && (
@@ -1242,6 +1280,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         onClose={() => setManualScenesPopupOpen(false)}
         project={project}
         projectCharacters={projectCharacters}
+        scriptFormat={scriptFormat}
         onGenerated={handleScenesGenerated}
       />
 
