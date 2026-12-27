@@ -38,6 +38,8 @@ import AdvancedSettingsPopUp from "@/components/projectfolder/AdvancedSettingsPo
 import GenerateScenesManualPopUp from "@/components/projectfolder/GenerateScenesManualPopUp";
 import ManualImageGenerationPromptCopyPopUp from "@/components/projectfolder/ManualImageGenerationPromptCopyPopUp";
 import SceneCard from "@/components/projectfolder/SceneCard";
+import type { VideoReferences } from "@/components/projectfolder/SceneReferences";
+import VideoReferenceSettings from "@/components/projectfolder/VideoReferenceSettings";
 import VideoMetaDataCard from "@/components/projectfolder/VideoMetaDataCard";
 import type { Project, ProjectCharacter } from "@/types/project";
 import type {
@@ -106,6 +108,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const [project, setProject] = useState<Project | null>(null);
   const [scenes, setScenes] = useState<Scene[]>([]);
+  const [references, setReferences] = useState<VideoReferences>({ sheets: [], links: [] });
+  const [referenceSettings, setReferenceSettings] = useState(false);
   const [projectCharacters, setProjectCharacters] = useState<ProjectCharacter[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -226,15 +230,17 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     (async () => {
       setLoading(true);
       try {
-        const [projectRes, scenesRes, charactersRes] = await Promise.all([
+        const [projectRes, scenesRes, charactersRes, referencesRes] = await Promise.all([
           authFetch(`/projects/${projectId}`),
           authFetch(`/projects/scenes/?project_id=${projectId}`),
           authFetch(`/projects/${projectId}/characters`),
+          authFetch(`/video-references/${projectId}`),
         ]);
-        const [projectData, scenesData, charactersData] = await Promise.all([
+        const [projectData, scenesData, charactersData, referencesData] = await Promise.all([
           projectRes.json(),
           scenesRes.json(),
           charactersRes.json(),
+          referencesRes.json(),
         ]);
         if (cancelled) return;
         setProject(projectData);
@@ -242,6 +248,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         setScenes(scenesData);
         setSetupCollapsed(scenesData.length > 0);
         setProjectCharacters(charactersData);
+        setReferences(referencesData);
       } catch (err) {
         if (!cancelled) {
           setAlert({ title: "Failed to load project", message: err instanceof Error ? err.message : "Something went wrong." });
@@ -412,6 +419,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           : null;
     setNarrationReport(message ? { projectId, message } : null);
     setScenes(data.scenes);
+    void authFetch(`/video-references/${projectId}`).then(r => r.json()).then(setReferences).catch(() => {
+      setAlert({ title: "References not refreshed", message: "Reload this video to see the latest scene references." });
+    });
     setSetupCollapsed(true);
     setProject((prev) =>
       prev
@@ -458,16 +468,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     if (!project || !canSplitScenes || !requireAuth()) return;
     setChargingManualScenes(true);
     try {
-      const liveBalance = await refreshBalance();
-      if (liveBalance !== null && liveBalance < manualCost) {
-        setAlert({
-          title: "Not enough credits",
-          message: `Splitting this script into scenes (manual) costs ${manualCost} credits, you have ${liveBalance}.`,
-        });
-        return;
-      }
-      // Charge before the popup reveals the copy-paste prompt, not on paste-back.
-      reserveBalance(manualCost);
+      // The server determines whether the saved inputs are already unlocked.
       const res = await authFetch("/projects/scenes/generate_manual_charge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -489,19 +490,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const handleOpenManualImages = async () => {
     if (!project || !requireAuth()) return;
-    const liveBalance = await refreshBalance();
-    if (liveBalance !== null && liveBalance < manualImageCost) {
-      setAlert({
-        title: "Not enough credits",
-        message: `Manual image generation costs ${manualImageCost} credits for ${scenes.length} scenes, you have ${liveBalance}.`,
-      });
-      return;
-    }
-
     setChargingManualImages(true);
-    // The backend reserves the cost before this popup opens — there's no
-    // provider call to await, so the balance drop and the popup open together.
-    reserveBalance(manualImageCost);
     try {
       const res = await authFetch("/projects/image/generate_manual", {
         method: "POST",
@@ -816,7 +805,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     <div className="flex min-w-0 flex-col gap-6 pb-16 animate-in fade-in duration-500">
       {/* Header */}
       <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-3xl border border-brand-200/60 bg-gradient-to-r from-white to-brand-50 p-4 sm:p-6 dark:border-white/10 dark:from-surface dark:to-slate-900">
-        <p className="eyebrow w-full">Production workspace</p>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2"><p className="eyebrow">Video workspace</p><button type="button" className="studio-secondary" onClick={() => setReferenceSettings(true)}>Video reference settings</button></div>
         {nameEditing ? (
           <>
             <input
@@ -1009,7 +998,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {wordCount > 0 && (
             <span className="flex items-center gap-1 pl-2 ml-1 border-l border-emerald-200 dark:border-emerald-500/30">
               <CreditCoinIcon className="w-3.5 h-3.5" />
-              {manualCost}
+              {manualCost} first unlock
             </span>
           )}
         </button>
@@ -1073,7 +1062,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             Copy image prompts (manual)
             <span className="flex items-center gap-1 pl-2 ml-1 border-l border-emerald-200 dark:border-emerald-500/30">
               <CreditCoinIcon className="w-3.5 h-3.5" />
-              {manualImageCost}
+              {manualImageCost} first unlock
             </span>
           </button>
 
@@ -1203,6 +1192,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               key={`${scene.id}:${scene.generated_image_url ?? "no-image"}`}
               scene={scene}
               projectCharacters={projectCharacters}
+              references={references}
+              onReferenceChange={(id, checked) => setReferences(previous => ({ ...previous, links: checked
+                ? [...previous.links, { scene_id: scene.id, sheet_id: id }]
+                : previous.links.filter(link => link.scene_id !== scene.id || link.sheet_id !== id) }))}
               videoAspectRatio={project.snapshot_styletemplate_video_aspect_ratio}
               imageModelId={project.image_model_id}
               animationModelId={project.animation_model_id}
@@ -1217,6 +1210,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
       )}
 
+      {referenceSettings && <VideoReferenceSettings project={project} sheets={references.sheets} close={() => setReferenceSettings(false)}
+        onProject={updated => setProject(previous => previous?.id === updated.id ? { ...previous, ...updated, script: previous.script } : previous)}
+        onSheet={sheet => setReferences(previous => ({ ...previous, sheets: [...previous.sheets.filter(s => s.id !== sheet.id), sheet] }))} />}
       <ChooseCharacterPopUp
         isOpen={charactersPopupOpen}
         onClose={() => setCharactersPopupOpen(false)}
@@ -1276,6 +1272,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       />
 
       <GenerateScenesManualPopUp
+        visualSheets={references.sheets}
         isOpen={manualScenesPopupOpen}
         onClose={() => setManualScenesPopupOpen(false)}
         project={project}
@@ -1285,6 +1282,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       />
 
       <ManualImageGenerationPromptCopyPopUp
+        references={references}
         isOpen={manualImagesPopupOpen}
         onClose={() => setManualImagesPopupOpen(false)}
         scenes={scenes}

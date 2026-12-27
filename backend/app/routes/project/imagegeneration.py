@@ -1,4 +1,5 @@
 import base64
+import json
 import logging
 import math
 from typing import Any, Literal, cast
@@ -14,7 +15,9 @@ from app.cloudinary import delete_media, upload_image_bytes
 from app.credits import IMAGE_BASE_CREDIT_COST, IMAGE_PRO_CREDIT_COST, refund_project_credits, reserve_project_credits
 from app.openai_client import OPENAI_IMAGE_BASE_MODEL, OPENAI_IMAGE_PRO_MODEL, openai_client
 from app.routes.project.generatedscenecard import _finish_generation, _get_owned_scene, _start_generation
+from app.routes.project.manual_access import unlock
 from app.routes.project.projectcrud import _get_owned_project
+from app.routes.project.video_references import scene_visual_sheets, visual_prompt
 from app.schemas.scene import (
     GenerateImagesManualRequest,
     GenerateImagesManualResponse,
@@ -83,7 +86,7 @@ def _guard_scene_prompt(prompt: str, has_references: bool) -> str:
     )
     if has_references:
         rules += (
-            " The attached images are identification sheets only. Copy the matching person's face, hair, outfit, and proportions. "
+            " Treat attached sheets as references only. Match the relevant people, props and locations rather than copying the full sheets. "
             "Do not copy the sheet grid, borders, or any name printed on it. Do not write character names or labels on this image "
             "unless the scene prompt explicitly asks for that visible text."
         )
@@ -196,6 +199,8 @@ async def generate_scene_image(
         reference_urls = [c["snapshot_character_sheet_url"] for c in characters]
         involved = [InvolvedCharacterRef(id=c["id"], name=c["snapshot_name"]) for c in characters]
 
+    prompt, reference_urls = visual_prompt(scene["scene_image_prompt"], reference_urls,
+                                           scene_visual_sheets(project["id"], scene["id"]))
     size = _image_size_for(project.get("snapshot_styletemplate_image_aspect_ratio"))
     previous_image_url = scene.get("generated_image_url")
 
@@ -204,8 +209,13 @@ async def generate_scene_image(
     )
     token = _start_generation(scene["id"], "image")
 
+    synced_prompt: str | None = None
     try:
-        image_bytes = await _generate_image_bytes(scene["scene_image_prompt"], reference_urls, size, model, quality)
+        if payload.sync_animation and previous_image_url:
+            from app.routes.project.imageregeneration import draft_synced_animation
+
+            synced_prompt = await draft_synced_animation(project, scene)
+        image_bytes = await _generate_image_bytes(prompt, reference_urls, size, model, quality)
     except HTTPException:
         _finish_generation(scene["id"], "image", token, {"image_status": "failed"})
         new_balance = refund_project_credits(current_user.id, project["id"], project["name"], "image", cost)
@@ -224,9 +234,10 @@ async def generate_scene_image(
         public_id_prefix=f"scene_{scene['scene_number']}",
     )
 
-    updated = _finish_generation(
-        scene["id"], "image", token, {"generated_image_url": image_url, "image_status": "completed"}
-    )
+    fields = {"generated_image_url": image_url, "image_status": "completed"}
+    if synced_prompt is not None:
+        fields["scene_animation_prompt"] = synced_prompt
+    updated = _finish_generation(scene["id"], "image", token, fields)
     if updated is None:
         # Cancelled or superseded while we were generating — bin the image we just
         # uploaded rather than leaving it orphaned in Cloudinary.
@@ -324,14 +335,23 @@ async def generate_images_manual(
     /generate_script flow re-reading its own fields."""
     project = _get_owned_project(payload.project_id, current_user.id)
 
-    scenes = supabase.table("scenes").select("id").eq("project_id", project["id"]).execute().data
+    scenes = (
+        supabase.table("scenes").select("scene_number,scene_image_prompt,scene_characters(project_character_id),scene_visual_sheets(sheet_id)")
+        .eq("project_id", project["id"]).order("scene_number").execute().data
+    )
     if not scenes:
         raise HTTPException(status_code=400, detail="Generate scenes before using manual image generation.")
 
     cost = math.ceil(len(scenes) / SCENES_PER_CREDIT_MANUAL)
 
-    new_balance = reserve_project_credits(
-        current_user.id, project["id"], project["name"], "image", cost, "manual image generation (meta.ai)"
+    references = (
+        supabase.table("project_characters").select("id,snapshot_name,snapshot_character_sheet_url")
+        .eq("project_id", project["id"]).order("id").execute().data
     )
-
-    return GenerateImagesManualResponse(credits_spent=cost, credits_remaining=new_balance)
+    for scene in scenes:
+        scene["scene_characters"] = sorted(link["project_character_id"] for link in scene["scene_characters"])
+        scene["scene_visual_sheets"] = sorted(link["sheet_id"] for link in scene["scene_visual_sheets"])
+    visual_sheets = (supabase.table("video_visual_sheets").select("id,kind,name,description,image_urls")
+                     .eq("project_id", project["id"]).order("id").execute().data)
+    key = json.dumps([scenes, references, visual_sheets], sort_keys=True)
+    return GenerateImagesManualResponse(**unlock(current_user.id, project["id"], "image", key, cost))

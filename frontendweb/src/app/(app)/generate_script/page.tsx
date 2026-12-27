@@ -48,7 +48,7 @@ const labelClass = "block text-sm font-medium text-slate-700 dark:text-slate-300
 export default function GenerateScriptPage() {
   const { user, requireAuth, loading: authLoading } = useAuth();
   const router = useRouter();
-  const { createProject } = useProjects();
+  const { stageScript } = useProjects();
 
   const [category, setCategory] = useState(CATEGORY_SELECT_OPTIONS[0]);
   const [customCategory, setCustomCategory] = useState("");
@@ -286,17 +286,10 @@ export default function GenerateScriptPage() {
 
   const cancelScriptGeneration = () => scriptGenerationAbortRef.current?.abort();
 
-  const handleImport = async (generated: GeneratedScript) => {
+  const handleImport = (generated: GeneratedScript) => {
     if (!requireAuth()) return;
-    try {
-      const created = await createProject(generated.topic, generated.script);
-      router.push(`/project_folder/${created.id}`);
-    } catch (err) {
-      setAlert({
-        title: "Failed to import script",
-        message: err instanceof Error ? err.message : "Something went wrong.",
-      });
-    }
+    stageScript({ name: generated.topic, script: generated.script });
+    router.push("/folders");
   };
 
   const handleImprovise = (generated: GeneratedScript) => {

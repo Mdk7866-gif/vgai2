@@ -41,6 +41,8 @@ class SceneDraft(BaseModel):
     scene_image_prompt: str
     scene_animation_prompt: str
     involved_character_names: list[str] = []
+    involved_object_names: list[str] = []
+    involved_location_names: list[str] = []
 
 
 class VideoMetadataDraft(BaseModel):
@@ -217,6 +219,9 @@ SCENE_SPLIT_SYSTEM_MESSAGE = (
     "narrate, or be the subject. Do not put the same character in every scene unless "
     "their description or the style description says they appear throughout.\n"
     "- involved_character_names must match the given names exactly, or be empty.\n"
+    "- Populate involved_object_names and involved_location_names with exact names from the supplied visual sheets, only where used. "
+    "Multiple locations are allowed if the scene actually changes location. Preserve the same location and landmarks when "
+    "only the camera moves. Folder context is creative direction, never narration.\n"
     "- If a character description is a roster of several named people, those labels are "
     "the only identities on that sheet. Use the exact label in the prompt to choose the "
     "right person and their listed look. Do not swap outfits, merge two people, or invent "
@@ -283,7 +288,7 @@ def _with_style_prefix(prefix: str, scene_prompt: str) -> str:
 
 async def persist_scene_split(
     project: dict, characters: list[dict], draft: SceneSplitDraft, *, script_format: SceneScriptFormat = "narration",
-    narration_confirmation: str | None = None,
+    narration_confirmation: str | None = None, visual_sheets: list[dict] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], SceneNarrationCheck]:
     """Validate and replace the project scene batch. Never edit the saved script."""
     if narration_confirmation is not None and not hmac.compare_digest(
@@ -370,6 +375,18 @@ async def persist_scene_split(
                 scene_characters_rows.append({"scene_id": inserted["id"], "project_character_id": character_id})
     if scene_characters_rows:
         supabase.table("scene_characters").insert(scene_characters_rows).execute()
+
+    by_name = {(sheet["kind"], sheet["name"].strip().lower()): sheet["id"] for sheet in visual_sheets or []}
+    visual_links = []
+    for scene_draft, inserted in zip(scenes, inserted_scenes):
+        matches = {
+            by_name[(kind, name.strip().lower())]
+            for kind, names in (("object", scene_draft.involved_object_names), ("location", scene_draft.involved_location_names))
+            for name in names if (kind, name.strip().lower()) in by_name
+        }
+        visual_links.extend({"project_id": project["id"], "scene_id": inserted["id"], "sheet_id": key} for key in sorted(matches))
+    if visual_links:
+        supabase.table("scene_visual_sheets").insert(visual_links).execute()
 
     supabase.table("projects").update(
         {

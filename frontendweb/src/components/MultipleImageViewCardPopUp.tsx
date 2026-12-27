@@ -11,15 +11,17 @@ interface MultipleImageViewCardPopUpProps {
   imageUrls: string[];
   initialIndex?: number;
   title: string;
+  imageLabel?: string;
 }
 
-/** Full-screen gallery for a starter template's ordered demo images. */
+/** Full-screen gallery for ordered reference or demo images. */
 export default function MultipleImageViewCardPopUp({
   isOpen,
   onClose,
   imageUrls,
   initialIndex = 0,
   title,
+  imageLabel = "Demo image",
 }: MultipleImageViewCardPopUpProps) {
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const imageCount = imageUrls.length;
@@ -41,9 +43,9 @@ export default function MultipleImageViewCardPopUp({
   const imageUrl = imageUrls[activeIndex];
 
   return createPortal(
-    <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/95 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={`${title} demo gallery`} onClick={onClose}>
+    <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/95 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={`${title} image gallery`} onClick={onClose}>
       <div className="absolute inset-x-4 top-4 z-10 flex items-center justify-between gap-3 text-white sm:inset-x-6 sm:top-6">
-        <div><p className="text-sm font-semibold">{title}</p><p className="text-xs text-zinc-400">Demo image {activeIndex + 1} of {imageCount}{hasMultipleImages ? " · Use ← → keys to browse" : ""}</p></div>
+        <div><p className="text-sm font-semibold">{title}</p><p className="text-xs text-zinc-400">{imageLabel} {activeIndex + 1} of {imageCount}{hasMultipleImages ? " · Use ← → keys to browse" : ""}</p></div>
         <button type="button" onClick={onClose} className="rounded-lg bg-white p-2.5 text-black transition hover:bg-zinc-100" aria-label="Close gallery"><X className="h-4 w-4" /></button>
       </div>
       {hasMultipleImages && <button type="button" onClick={(event) => { event.stopPropagation(); goTo(activeIndex - 1); }} className="absolute left-3 z-20 rounded-full border border-zinc-700 bg-zinc-900/90 p-3 text-white transition hover:bg-zinc-800 sm:left-6" aria-label="Previous demo image"><ChevronLeft className="h-6 w-6" /></button>}

@@ -18,7 +18,7 @@ from app.openai_client import OPENAI_TEXT_MODEL, OPENAI_TEXT_REASONING_EFFORT
 
 router = APIRouter(prefix="/studio-help", tags=["studio-help"])
 logger = logging.getLogger(__name__)
-HELP_CREDIT_COST = 1
+HELP_CREDIT_COST = 2
 GUIDE = (Path(__file__).resolve().parents[1] / "vgai2_help.md").read_text(encoding="utf-8")
 SYSTEM = """You are the read-only Help assistant for vgAI2. Answer only how to use vgAI2,
 using the public guide below as your source of truth. Match the user's language: reply
@@ -44,7 +44,7 @@ class HelpRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: Question
     history: list[HelpTurn] = Field(default_factory=list, max_length=3)
-    page: Literal["Overview", "Characters", "Style Templates", "Project workspace", "Generate Scripts", "Profile", "Pricing"] | None = None
+    page: Literal["Overview", "Characters", "Style Templates", "Project workspace", "Project folders", "Objects", "Locations", "Generate Scripts", "Profile", "Pricing"] | None = None
 
 
 class HelpResponse(BaseModel):

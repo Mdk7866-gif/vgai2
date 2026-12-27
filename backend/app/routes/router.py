@@ -14,7 +14,8 @@ from app.routes.scriptgenerationtemplate import viralscripttopicresearch as scri
 from app.routes.payments import crud as payments_crud
 from app.routes.payments import webhook as payments_webhook
 from app.routes.profile import usagehistory as profile_usagehistory
-from app.routes.project import projectcrud
+from app.routes import visual_sheets
+from app.routes.project import folders, projectcrud, video_references
 from app.routes.project import paidscripttoscenesplitter
 from app.routes.project import freescripttoscenesplitter
 from app.routes.project import generatedscenecard
@@ -49,6 +50,7 @@ api_router.include_router(styletemplates_generate.router)
 api_router.include_router(library_chats.router)
 api_router.include_router(library_chat_workspace.router)
 api_router.include_router(studio_help.router)
+api_router.include_router(visual_sheets.router)
 api_router.include_router(scripttemplates_generate.router)
 api_router.include_router(scripttemplates_crud.router)
 api_router.include_router(payments_crud.router)
@@ -67,6 +69,8 @@ api_router.include_router(profile_usagehistory.router)
 # registered before it even though neither actually has a colliding literal
 # path today, matching the same shadowing-avoidance discipline documented on
 # the scripttemplates routers above.
+api_router.include_router(folders.router)
+api_router.include_router(video_references.router)
 api_router.include_router(projectcrud.router)
 api_router.include_router(paidscripttoscenesplitter.router)
 api_router.include_router(freescripttoscenesplitter.router)

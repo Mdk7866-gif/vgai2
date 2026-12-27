@@ -304,7 +304,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(changes[0]["changes"]["description"]["before"], "Green jacket")
         self.assertTrue(update["messages"][1]["content"].startswith("ठीक है।\n\nMeasured:"))
         self.invoke.assert_awaited_once()
-        self.reserve.assert_called_once_with(self.user, 5, "editing a library workspace with AI")
+        self.reserve.assert_called_once_with(self.user, 6, "editing a library workspace with AI")
         blocks = self.invoke.call_args.args[0][-1].content
         self.assertEqual([block["image_url"]["url"] for block in blocks if block["type"] == "image_url"],
                          [char["draft"]["character_sheet_url"], chosen["url"], unused["url"]])
@@ -396,7 +396,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         )
         response = self.ok(self.act(path, chat, "messages", instruction="Blue jacket", active_asset_id=asset["id"], auto_render=True))
         updated = response["chat"]
-        self.assertEqual(updated["messages"][-1]["credits"], 7)
+        self.assertEqual(updated["messages"][-1]["credits"], 8)
         self.assertIn(asset["id"], self.invoke.await_args.args[0][-1].content[0]["text"])
         self.assertNotEqual(updated["assets"][0]["draft"]["character_sheet_url"], asset["draft"]["character_sheet_url"])
         self.assertFalse(updated["assets"][0]["draft"]["preview_stale"])
@@ -407,7 +407,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
             new_characters=[], new_style=None,
         )
         updated = self.ok(self.act(path, saved["chat"], "messages", instruction="Only edit description", auto_render=True))["chat"]
-        self.assertEqual(updated["messages"][-1]["credits"], 2)
+        self.assertEqual(updated["messages"][-1]["credits"], 3)
         self.assertEqual(updated["assets"][0]["draft"]["character_sheet_url"], saved["chat"]["assets"][0]["draft"]["character_sheet_url"])
         self.render.edit.assert_awaited_once()
         previous_sheet = saved["item"]["character_sheet_url"]
@@ -435,7 +435,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         character, style = chat["assets"]
         self.assertTrue(character["dirty"] and style["dirty"])
         self.assertFalse(character["can_apply"] or style["can_apply"])
-        self.assertEqual(chat["messages"][-1]["credits"], 12)
+        self.assertEqual(chat["messages"][-1]["credits"], 13)
         self.assertEqual(self.demos.await_args.args[0].count, 1)
         self.assertEqual(style["draft"]["demo_image_urls"], [cover])
         self.assertEqual(style["draft"]["image_aspect_ratio"], "9:16")
@@ -465,7 +465,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         )
         after = self.ok(self.act(path, chat, "messages", instruction="Only change the animation instructions", auto_render=True))["chat"]
         self.demos.assert_not_awaited()
-        self.assertEqual(after["messages"][-1]["credits"], 2)
+        self.assertEqual(after["messages"][-1]["credits"], 3)
         self.assertEqual(after["assets"][0]["draft"]["demo_image_urls"], asset["draft"]["demo_image_urls"])
         saved = self.ok(self.asset_action(path, after, asset, "save", mode="apply"))
         self.assertEqual(saved["item"]["demo_image_urls"], row["demo_image_urls"])
@@ -482,7 +482,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
             self.assertEqual(self.act(path, chat, "messages", instruction="Make two", auto_render=True).status_code, 502)
         self.assertEqual(render.await_count, 2)
         self.clean.assert_awaited_once_with([uploaded])
-        self.refund.assert_called_once_with(self.user, 12)
+        self.refund.assert_called_once_with(self.user, 13)
         self.assertEqual(self.current(path)["assets"], [])
         self.assertFalse(self.current(path)["busy"])
         self.invoke.assert_awaited_once()
@@ -498,7 +498,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.act(path, chat, "messages", instruction="Make a cast", auto_render=True).status_code, 409)
         self.invoke.assert_awaited_once()
         self.render.generate.assert_not_awaited()
-        self.refund.assert_called_once_with(self.user, 2)
+        self.refund.assert_called_once_with(self.user, 3)
         self.assertEqual(self.current(path)["messages"], [])
 
     def test_insufficient_image_credits_does_not_start_render(self):
@@ -510,7 +510,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.act(path, chat, "messages", instruction="Draw Scout", auto_render=True).status_code, 402)
         self.invoke.assert_awaited_once()
         self.render.generate.assert_not_awaited()
-        self.refund.assert_called_once_with(self.user, 2)
+        self.refund.assert_called_once_with(self.user, 3)
         self.assertFalse(self.current(path)["busy"])
 
     def test_save_older_stale_draft_after_conflict_and_refresh(self):
@@ -542,7 +542,7 @@ class LibraryWorkspaceTests(unittest.TestCase):
             self.assertFalse(chat["busy"])
             self.assertEqual(chat["assets"], [asset])
             self.assertEqual(chat["messages"], [])
-            self.refund.assert_called_with(self.user, 2)
+            self.refund.assert_called_with(self.user, 3)
         self.reserve.side_effect = HTTPException(status_code=402)
         self.assertEqual(self.act(path, chat, "messages", instruction="Change it").status_code, 402)
         self.assertEqual(self.invoke.await_count, 3)

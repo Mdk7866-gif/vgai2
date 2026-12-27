@@ -2,11 +2,12 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { Pencil, Trash2, Star, Palette, Loader2, Sparkles, ImageOff, ZoomIn, Download, Share2 } from "lucide-react";
+import { Copy, Pencil, Trash2, Star, Palette, Loader2, Sparkles, ImageOff, ZoomIn, Download, Share2 } from "lucide-react";
 import type { StyleTemplate } from "@/types/styletemplate";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import MultipleImageViewCardPopUp from "@/components/MultipleImageViewCardPopUp";
-import { downloadStyleTemplateJson, shareStyleTemplateJson } from "@/lib/styleTemplateShare";
+import { buildShareableStyleTemplate, downloadStyleTemplateJson, shareStyleTemplateJson } from "@/lib/styleTemplateShare";
+import StudioContextDialog from "@/components/StudioContextDialog";
 
 interface StyleTemplateCardProps {
   template: StyleTemplate;
@@ -30,6 +31,7 @@ export const StyleTemplateCard = ({
   const isPortrait = template.image_aspect_ratio === "9:16";
   const demos = template.demo_image_urls?.length ? template.demo_image_urls : template.demo_image_url ? [template.demo_image_url] : [];
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
 
   const handleDownload = () => {
@@ -69,6 +71,8 @@ export const StyleTemplateCard = ({
           </div>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
+            <button type="button" className="studio-secondary" onClick={() => setContextOpen(true)}><Copy className="size-4" />Copy context</button>
+            {contextOpen && <StudioContextDialog title={`Copy context · ${template.name}`} close={() => setContextOpen(false)} images={demos.map((url, i) => ({ url, label: `${template.name} · preview ${i + 1}` }))} text={`Update this vgAI2 style template. Follow my request, keep unchanged values, and preserve the name unless I ask to rename it. Use English. Return only valid JSON with the shown keys; do not invent preview URLs.\n\n${JSON.stringify({ ...buildShareableStyleTemplate(template), demo_image_url: null }, null, 2)}`} />}
             <button
               onClick={handleDownload}
               aria-label={`Download ${template.name} as JSON`}

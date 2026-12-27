@@ -20,6 +20,7 @@ import EditStyleTemplateCardPopUp, {
 import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import AlertMessagePopUp from "@/components/AlertMessagePopUp";
 import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
+import SheetImportReview from "@/components/SheetImportReview";
 
 const PAGE_SIZE = 10;
 
@@ -115,6 +116,7 @@ export default function StyleTemplatesPage() {
   // button, so the native file picker still opens off a direct user gesture.
   const importInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [pendingImport, setPendingImport] = useState<ReturnType<typeof parseStyleTemplateImport> | null>(null);
 
   useEffect(() => {
     // AuthContext's initial getSession() hasn't resolved yet — `user` being
@@ -214,19 +216,7 @@ export default function StyleTemplatesPage() {
     if (!file) return;
     setImporting(true);
     try {
-      const text = await file.text();
-      const payload = parseStyleTemplateImport(text);
-      const res = await authFetch("/styletemplates/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Imported templates never inherit is_default from the shared file —
-        // that flag is local to whoever created it and could silently steal
-        // the importer's own existing default otherwise.
-        body: JSON.stringify({ ...payload, is_default: false }),
-      });
-      const created: StyleTemplate = await res.json();
-      setTemplates((prev) => [created, ...prev]);
-      setPage(1);
+      setPendingImport(parseStyleTemplateImport(await file.text()));
     } catch (err) {
       setAlert({
         title: "Import failed",
@@ -570,6 +560,21 @@ export default function StyleTemplatesPage() {
         confirming={deleting}
       />
 
+      {pendingImport && <SheetImportReview name={pendingImport.name}
+        description={`${pendingImport.description}\n\nImage prompt: ${pendingImport.image_prompt}\n\nAnimation prompt: ${pendingImport.animation_prompt}`}
+        match={templates.find(row => row.name.trim().toLowerCase() === pendingImport.name.toLowerCase())}
+        close={() => setPendingImport(null)} busy={importing} onSave={async (name, id) => {
+          const existing = templates.find(row => row.id === id);
+          setImporting(true);
+          try {
+            const saved: StyleTemplate = await authFetch(existing ? `/styletemplates/update/${existing.id}` : "/styletemplates/create", {
+              method: existing ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...pendingImport, name, is_default: existing?.is_default ?? false, ...(existing ? { demo_image_url: existing.demo_image_url, demo_image_urls: existing.demo_image_urls } : {}) }),
+            }).then(r => r.json());
+            setTemplates(rows => [saved, ...rows.filter(row => row.id !== saved.id)]);
+            setPendingImport(null); setPage(1);
+          } finally { setImporting(false); }
+        }} />}
       <AlertMessagePopUp
         isOpen={!!alert}
         onClose={() => setAlert(null)}

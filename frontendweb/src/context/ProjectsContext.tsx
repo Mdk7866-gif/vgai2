@@ -4,8 +4,18 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { authFetch } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 
+export interface VideoFolder {
+  id: string;
+  name: string;
+  context: string;
+  character_ids: string[] | null;
+  style_id: string | null;
+  use_default_style: boolean;
+}
+
 export interface ProjectListItem {
   id: string;
+  folder_id: string;
   name: string;
   is_liked: boolean;
   is_hidden: boolean;
@@ -18,7 +28,12 @@ interface ProjectsContextType {
   projects: ProjectListItem[];
   loading: boolean;
   refresh: () => Promise<void>;
-  createProject: (name: string, script?: string) => Promise<ProjectListItem>;
+  folders: VideoFolder[];
+  saveFolder: (settings: Omit<VideoFolder, "id">, id?: string) => Promise<VideoFolder>;
+  removeFolder: (id: string, destination?: string) => Promise<void>;
+  scriptToImport: { name: string; script: string } | null;
+  stageScript: (draft: { name: string; script: string } | null) => void;
+  createProject: (folderId: string, name: string, script?: string) => Promise<ProjectListItem>;
   renameProject: (id: string, name: string) => Promise<void>;
   removeProject: (id: string) => Promise<void>;
   removeProjects: (ids: string[]) => Promise<void>;
@@ -28,6 +43,7 @@ interface ProjectsContextType {
 
 interface ProjectRow {
   id: string;
+  folder_id: string;
   name: string;
   is_liked: boolean;
   is_hidden: boolean;
@@ -38,6 +54,7 @@ interface ProjectRow {
 
 const toListItem = (p: ProjectRow): ProjectListItem => ({
   id: p.id,
+  folder_id: p.folder_id,
   name: p.name,
   is_liked: p.is_liked,
   is_hidden: p.is_hidden,
@@ -51,19 +68,28 @@ const ProjectsContext = createContext<ProjectsContextType | undefined>(undefined
 export const ProjectsProvider = ({ children }: { children: React.ReactNode }) => {
   const { user, loading: authLoading } = useAuth();
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
+  const [folders, setFolders] = useState<VideoFolder[]>([]);
+  const [staged, setStaged] = useState<{ owner: string; name: string; script: string } | null>(null);
+  const [loadedOwner, setLoadedOwner] = useState<string>();
+  const userId = user?.id;
+  const stageScript = useCallback((draft: { name: string; script: string } | null) => {
+    setStaged(draft && userId ? { ...draft, owner: userId } : null);
+  }, [userId]);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
+    if (!userId) return;
     try {
-      const res = await authFetch("/projects/");
-      const data = await res.json();
-      setProjects(data.map(toListItem));
+      const [rows, folders] = await Promise.all([authFetch("/projects/").then(r => r.json()), authFetch("/folders/").then(r => r.json())]);
+      setProjects(rows.map(toListItem));
+      setFolders(folders);
+      setLoadedOwner(userId);
     } catch {
       // Non-fatal: sidebar just shows whatever it last had.
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     // AuthContext's initial getSession() hasn't resolved yet — `user` being
@@ -73,19 +99,25 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     // logged-out view and then popping the real projects in a moment later.
     if (authLoading) return;
 
-    if (!user) {
+    if (!userId) {
       const timer = setTimeout(() => {
         setProjects([]);
+        setFolders([]);
+        setLoadedOwner(undefined);
+        setStaged(null);
         setLoading(false);
       }, 0);
       return () => clearTimeout(timer);
     }
 
     let cancelled = false;
-    authFetch("/projects/")
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled) setProjects(data.map(toListItem));
+    Promise.all([authFetch("/projects/").then(r => r.json()), authFetch("/folders/").then(r => r.json())])
+      .then(([rows, folders]) => {
+        if (!cancelled) {
+          setProjects(rows.map(toListItem));
+          setFolders(folders);
+          setLoadedOwner(userId);
+        }
       })
       .catch(() => {
         // Non-fatal: sidebar just shows whatever it last had.
@@ -96,13 +128,38 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     return () => {
       cancelled = true;
     };
-  }, [user, authLoading]);
+  }, [userId, authLoading]);
 
-  const createProject = useCallback(async (name: string, script?: string) => {
+  const saveFolder = useCallback(async (settings: Omit<VideoFolder, "id">, id?: string) => {
+    const res = await authFetch(id ? `/folders/${id}` : "/folders/", {
+      method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings),
+    });
+    const folder: VideoFolder = await res.json();
+    setFolders(rows => id ? rows.map(row => row.id === id ? folder : row) : [...rows, folder]);
+    return folder;
+  }, []);
+
+  const removeFolder = useCallback(async (id: string, destination?: string) => {
+    const path = `/folders/${id}${destination ? `?move_to=${encodeURIComponent(destination)}` : ""}`;
+    try {
+      await authFetch(path, { method: "DELETE" });
+    } catch (err) {
+      // A concurrent insert can prevent deletion after the other videos moved.
+      // Refresh both lists instead of guessing where those videos are now.
+      await refresh();
+      throw err;
+    }
+    setFolders(rows => rows.filter(row => row.id !== id));
+    if (destination) {
+      setProjects(rows => rows.map(row => row.folder_id === id ? { ...row, folder_id: destination } : row));
+    }
+  }, [refresh]);
+
+  const createProject = useCallback(async (folderId: string, name: string, script?: string) => {
     const res = await authFetch("/projects/create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, script }),
+      body: JSON.stringify({ folder_id: folderId, name, script }),
     });
     const created: ProjectRow = await res.json();
     const item = toListItem(created);
@@ -169,7 +226,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
 
   return (
     <ProjectsContext.Provider
-      value={{ projects, loading, refresh, createProject, renameProject, removeProject, removeProjects, toggleLike, setProjectHidden }}
+      value={{ projects: loadedOwner === userId ? projects : [], folders: loadedOwner === userId ? folders : [],
+        loading: authLoading || loading, refresh, saveFolder, removeFolder, scriptToImport: staged?.owner === userId ? staged : null, stageScript, createProject, renameProject, removeProject, removeProjects, toggleLike, setProjectHidden }}
     >
       {children}
     </ProjectsContext.Provider>

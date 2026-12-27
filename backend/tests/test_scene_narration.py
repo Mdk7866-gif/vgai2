@@ -74,7 +74,7 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(automatic, "_build_scene_split_draft", return_value=make_draft(LINES[:-1])) as build,
             patch.object(manual, "get_balance", return_value=8),
-            patch.object(manual, "reserve_project_credits") as manual_charge,
+            patch.object(manual, "unlock") as manual_charge,
         ):
             review = await automatic.generate_scenes_automatic(
                 GenerateScenesAutomaticRequest(project_id="project", review_narration_mismatch=True), self.user,

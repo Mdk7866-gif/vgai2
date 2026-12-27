@@ -25,11 +25,11 @@ class StudioHelpTests(unittest.TestCase):
     def ask(self, **data):
         return self.client.post("/studio-help/messages", json={"question": "Character kaise banega?", **data})
 
-    def test_reserves_one_credit_and_uses_only_bounded_public_context(self):
+    def test_reserves_two_credits_and_uses_only_bounded_public_context(self):
         response = self.ask(page="Characters", history=[{"question": "Can I make one?", "answer": "Yes, use the AI Editor."}])
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"answer": "AI Editor खोलें और किरदार का वर्णन करें।", "credits_remaining": 19})
-        self.reserve.assert_called_once_with("user", 1, "asking vgAI2 Help")
+        self.reserve.assert_called_once_with("user", 2, "asking vgAI2 Help")
         self.refund.assert_not_called()
         self.assertEqual(self.model.call_args.kwargs["model"], "gpt-6-luna")
         self.assertEqual(self.model.call_args.kwargs["max_retries"], 0)
@@ -69,4 +69,4 @@ class StudioHelpTests(unittest.TestCase):
             self.assertIn("refunded", response.json()["detail"])
             self.assertNotIn("private provider detail", response.text)
         self.assertEqual(self.invoke.await_count, 2)
-        self.assertEqual([call.args for call in self.refund.call_args_list], [("user", 1), ("user", 1)])
+        self.assertEqual([call.args for call in self.refund.call_args_list], [("user", 2), ("user", 2)])

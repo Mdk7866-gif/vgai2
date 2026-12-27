@@ -2,11 +2,12 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { Download, Loader2, Pencil, Share2, Star, Trash2 } from "lucide-react";
+import { Copy, Download, Loader2, Pencil, Share2, Star, Trash2 } from "lucide-react";
 import { downloadCharacterFile, shareCharacterFile, type PortableCharacter } from "@/lib/characterShare";
 import { authFetch } from "@/lib/api";
 import type { Character } from "@/types/character";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
+import StudioContextDialog from "@/components/StudioContextDialog";
 
 interface CharacterCardProps {
   character: Character;
@@ -26,6 +27,7 @@ export const CharacterCard = ({
   togglingDefault = false,
 }: CharacterCardProps) => {
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const portable = async () => {
     const res = await authFetch(`/characters/export/${character.id}`);
@@ -110,6 +112,8 @@ export const CharacterCard = ({
         <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
           {character.description}
         </p>
+        <button type="button" className="studio-secondary mt-3" onClick={() => setContextOpen(true)}><Copy className="size-4" />Copy context</button>
+        {contextOpen && <StudioContextDialog title={`Copy context · ${character.name}`} close={() => setContextOpen(false)} images={[{ url: character.character_sheet_url, label: character.name }]} text={`Update this vgAI2 character using the requested changes. Keep the name unless I ask to rename it. Keep the description to 500 words. Return only valid JSON with exactly these keys. The existing character image is kept when updating; don't add it to the JSON.\n\n${JSON.stringify({ kind: "vgai2-character", name: character.name, description: character.description }, null, 2)}`} />}
       </div>
     </div>
   );

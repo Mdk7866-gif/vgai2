@@ -15,18 +15,21 @@ import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
 import type { Character } from "@/types/character";
 import type { StyleTemplate } from "@/types/styletemplate";
 
+import type { VisualSheet } from "@/components/VisualSheetLibrary";
+
 type Summary = { id: string; title: string; updated_at: string; kind: string };
 type Change = { before: string | null; after: string | null };
 type Message = { role: string; content: string; credits?: number; asset_changes?: { id: string; name: string; changes: Record<string, Change> }[] };
 type Asset = { id: string; kind: LibraryAssetKind; draft: Record<string, string | string[] | boolean | null>; can_apply: boolean; dirty: boolean };
 type Reference = { id: string; name: string; url: string };
-type Chat = Summary & { revision: number; busy: boolean; messages: Message[]; assets: Asset[]; references: Reference[] };
-type Reply = { chat: Chat; credits_remaining?: number; item?: StyleTemplate | Character };
+type Chat = Summary & { revision: number; busy: boolean; folder_id?: string | null; messages: Message[]; assets: Asset[]; references: Reference[] };
+type Reply = { chat: Chat; credits_remaining?: number; item?: StyleTemplate | Character | VisualSheet };
 type Attachment = { kind: LibraryAssetKind; source: "library" | "starter" | "file"; identifier?: string; style?: object };
 type StagedImage = { id: string; file: File; url: string };
 const MODELS = {
   "gpt-6-luna": { name: "Luna", cost: LIBRARY_CHAT_TEXT_COST["gpt-6-luna"] },
   "gpt-6.2-sol": { name: "Sol", cost: LIBRARY_CHAT_TEXT_COST["gpt-6.2-sol"] },
+  "gpt-6.3-astra": { name: "Astra", cost: LIBRARY_CHAT_TEXT_COST["gpt-6.3-astra"] },
 } as const;
 const MAX_AUTO_IMAGES = 4;
 const DRAG_TYPE = "application/x-vgai-library-item";
@@ -46,7 +49,7 @@ const needsSheet = (asset: Asset) => asset.kind === "character" && Boolean(asset
 
 function DraftPreview({ asset, zoom }: { asset: Asset; zoom: (url: string) => void }) {
   const urls = asset.kind === "style" ? (asset.draft.demo_image_urls as string[] | undefined) ?? []
-    : asset.draft.character_sheet_url ? [String(asset.draft.character_sheet_url)] : [];
+    : asset.draft.character_sheet_url ? [String(asset.draft.character_sheet_url)] : (asset.draft.image_urls as string[] | undefined) ?? [];
   return <div className="space-y-3 text-sm">
     {urls.length > 0 && <div className={`grid gap-1.5 ${urls.length > 1 ? "grid-cols-2" : ""}`}>
       {urls.map((url, i) => <button type="button" key={url} onClick={() => zoom(url)}
@@ -56,7 +59,7 @@ function DraftPreview({ asset, zoom }: { asset: Asset; zoom: (url: string) => vo
     </div>}
     {Object.entries(FIELD_LABEL).filter(([key]) => asset.draft[key]).map(([key, label]) => {
       const text = String(asset.draft[key]);
-      const limit = key === "description" ? (asset.kind === "character" ? 500 : 150) : WORD_LIMIT[key];
+      const limit = key === "description" ? (asset.kind === "character" ? 500 : asset.kind === "style" ? 150 : undefined) : WORD_LIMIT[key];
       const heading = <>{label} {limit && <span className={MUTED}>· {text.trim().split(/\s+/).length}/{limit} words</span>}</>;
       const content = <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p>;
       return key === "description" ? <div key={key}><strong>{heading}</strong>{content}</div> :
@@ -66,7 +69,7 @@ function DraftPreview({ asset, zoom }: { asset: Asset; zoom: (url: string) => vo
 }
 
 export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?: string; requireAuth: () => boolean }) {
-  const { panel, setPanel, attachment, publishSaved } = useLibraryEditor();
+  const { panel, setPanel, attachment, folderRequest, publishSaved } = useLibraryEditor();
   const open = panel === "editor";
   const { balance, setBalance, refreshBalance } = useCreditBalance();
   const [chat, setChat] = useState<Chat | null>(null);
@@ -187,6 +190,23 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
     return () => window.clearTimeout(timer);
   }, [attachment, attach, locked]);
 
+  const seenFolder = useRef(0);
+  useEffect(() => {
+    if (!folderRequest || seenFolder.current === folderRequest.serial || locked) return;
+    const timer = window.setTimeout(() => {
+      seenFolder.current = folderRequest.serial;
+      if (!requireAuth()) return;
+      void perform("Opening folder workspace…", async () => {
+        const created: Chat = await post("/library-workspaces", {});
+        currentId.current = created.id; setChat(created);
+        const next: Chat = await post(`/library-workspaces/${created.id}/folder`, { revision: created.revision, folder_id: folderRequest.id });
+        setChat(next); setActive(next.assets[0]?.id ?? ""); setConversation(false); setShowHistory(false);
+        setInstruction(""); setNotice("Folder context and reference sheets attached. Apply to folder updates text for future videos and leaves images unchanged.");
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [folderRequest, locked, perform, requireAuth]);
+
   const stageImages = (files: File[]) => {
     if (!requireAuth() || locked) return;
     const images = files.filter((item) => item.type.startsWith("image/"));
@@ -227,7 +247,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
       try {
         const item = JSON.parse(card) as Attachment;
         attach({ kind: item.kind, source: "library", identifier: item.identifier });
-      } catch { setError("Choose a character or style from the library."); }
+      } catch { setError("Choose a sheet from one of your studio libraries."); }
     } else void addFiles(Array.from(event.dataTransfer.files));
   };
 
@@ -245,7 +265,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
         setChat(current); removeStaged(image);
       }
       const response: Reply = await post(`/library-workspaces/${current.id}/messages`, {
-        revision: current.revision, instruction, model, auto_render: true, active_asset_id: activeAsset?.id,
+        revision: current.revision, instruction, model, auto_render: !current.folder_id, active_asset_id: activeAsset?.id,
       });
       setChat(response.chat); setInstruction("");
       const reply = response.chat.messages.at(-1);
@@ -276,6 +296,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
     setChat(response.chat);
     if (response.credits_remaining !== undefined) setBalance(response.credits_remaining);
     if (response.item) { publishSaved(asset.kind, response.item); setNotice("Saved to your library. Existing projects are unchanged."); }
+    else if (chat.folder_id && mode === "apply") setNotice("Text applied to the folder. Images and existing videos are unchanged.");
   });
 
   const remove = (kind: "assets" | "references", id: string) => void perform("Removing…", async () => {
@@ -294,9 +315,9 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   return <aside id="studio-editor-panel" aria-labelledby="studio-editor-heading" onDragOver={(event) => { if (event.dataTransfer.types.length) { event.preventDefault(); setDragging(!locked); } }} onDragLeave={() => setDragging(false)} onDrop={drop}
     className={`min-h-0 min-w-0 flex-1 ${open ? "block" : "hidden"}`}>
     <div className="relative flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-slate-950 dark:text-slate-100 lg:border-l">
-      {dragging && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-brand-50/95 text-sm font-semibold text-brand-700 dark:bg-slate-950/95 dark:text-brand-200">Drop a style, character, or image</div>}
+      {dragging && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-brand-50/95 text-sm font-semibold text-brand-700 dark:bg-slate-950/95 dark:text-brand-200">Drop a sheet, template, or image</div>}
       <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 dark:border-white/10">
-        <div className="min-w-0"><h2 id="studio-editor-heading" tabIndex={-1} className="flex items-center gap-1.5 text-sm font-bold focus:outline-none"><Sparkles className="size-4 text-brand-500" />AI Editor</h2><p className={MUTED}>Create and edit character sheets and style templates.</p>{chat && <p className={`truncate font-medium ${MUTED}`}>{chat.title}</p>}</div>
+        <div className="min-w-0"><h2 id="studio-editor-heading" tabIndex={-1} className="flex items-center gap-1.5 text-sm font-bold focus:outline-none"><Sparkles className="size-4 text-brand-500" />AI Editor</h2><p className={MUTED}>Edit characters, objects, locations, and styles.</p>{chat && <p className={`truncate font-medium ${MUTED}`}>{chat.title}</p>}</div>
         <div className="flex shrink-0 gap-1">
           <button type="button" className={SECONDARY} disabled={!userId || !!pending} title="Recent chats" aria-label="Recent chats" aria-pressed={showHistory} onClick={() => {
             if (!showHistory) void perform("Loading chats…", () => loadHistory());
@@ -364,7 +385,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
             </li>)}
           </ol> : activeAsset ? <section aria-label="Current draft">
             <div className="mb-3 flex items-center gap-2">
-              <div className="min-w-0"><p className={MUTED}>{activeAsset.kind === "character" ? "Character sheet" : "Style template"}{activeAsset.dirty ? " · Unsaved" : ""}</p>
+              <div className="min-w-0"><p className={MUTED}>{{ character: "Character sheet", style: "Style template", object: "Object sheet", location: "Location sheet" }[activeAsset.kind]}{activeAsset.dirty ? " · Unsaved" : ""}</p>
                 <h3 className="break-words text-sm font-bold">{String(activeAsset.draft.name || "Untitled")}</h3></div>
               <button type="button" disabled={locked} className={`${SECONDARY} ml-auto shrink-0`} onClick={() => remove("assets", activeAsset.id)}>Detach</button>
             </div>
@@ -372,7 +393,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           </section> : <div className="space-y-3 py-4">
             <h3 className="text-base font-semibold">What would you like to create?</h3>
             <p className={`${MUTED} leading-relaxed`}>Describe a new character sheet or style template below. To edit an existing one, drag it here or choose Edit with AI.</p>
-            <p className={`${MUTED} leading-relaxed`}>Attach up to eight characters and one style. Use the draft switcher to review each one.</p>
+            <p className={`${MUTED} leading-relaxed`}>Attach up to eight each of characters, objects, and locations, plus one style. Use the draft switcher to review each one.</p>
           </div>}
         </div>
         {!showHistory && !conversation && activeAsset && chat && <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 p-2.5 dark:border-white/10 dark:bg-slate-900">
@@ -380,7 +401,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           <div className="flex flex-wrap items-center gap-1.5">
             {activeAsset.dirty && <>
               <button type="button" className={canApply ? SECONDARY : PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "copy")}>Save as new{needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>
-              {canApply && <button type="button" className={PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "apply")}>Apply changes{needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>}
+              {canApply && <button type="button" className={PRIMARY} disabled={locked || (!chat.folder_id && saveNeedsCredits)} onClick={() => save(activeAsset, "apply")}>{chat.folder_id ? "Apply text to folder" : "Apply changes"}{!chat.folder_id && needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>}
             </>}
             {activeAsset.kind === "style" && <button type="button" className={SECONDARY} disabled={locked || (balance !== null && balance < 2 * IMAGE_COST)} onClick={() => moreDemos(activeAsset)}><ImagePlus className="size-3.5" />2 more demos <CreditCoinIcon className="size-4 shrink-0" />{2 * IMAGE_COST} credits</button>}
             {activeAsset.dirty && activeAsset.can_apply && <button type="button" className={`ml-auto cursor-pointer underline ${MUTED}`} disabled={locked} onClick={() => void perform("Restoring…", async () => setChat(await post(`/library-workspaces/${chat.id}/assets/${activeAsset.id}/discard`, { revision: chat.revision })))}>Undo edits</button>}
@@ -408,7 +429,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
             <select aria-label="AI model" disabled={locked} className={INPUT} value={model} onChange={(event) => setModel(event.target.value as keyof typeof MODELS)}>{Object.entries(MODELS).map(([id, info]) => <option key={id} value={id}>{info.name} · {info.cost} credits</option>)}</select>
             <button type="button" className={`${PRIMARY} ml-auto`} disabled={locked || !instruction.trim() || lowBalance} onClick={send}><ArrowUp className="size-3.5" />Send <CreditCoinIcon className="size-4 shrink-0" />{MODELS[model].cost} + images</button>
           </div>
-          <p className={`mt-1.5 ${MUTED}`}>{lowBalance ? "Not enough credits to send." : `${MODELS[model].cost} for text + ${IMAGE_COST} per automatic image. Max ${MODELS[model].cost + IMAGE_COST * MAX_AUTO_IMAGES} credits per send.`}</p>
+          <p className={`mt-1.5 ${MUTED}`}>{lowBalance ? "Not enough credits to send." : `${MODELS[model].cost} for text${chat?.folder_id ? " · folder edits preserve reference images" : ` + ${IMAGE_COST} per automatic image. Max ${MODELS[model].cost + IMAGE_COST * MAX_AUTO_IMAGES} credits per send.`}`}</p>
           <p className={`mt-1 ${MUTED}`}>Enter to send · Shift+Enter for a new line</p>
         </footer>}
       </>}

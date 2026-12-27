@@ -93,6 +93,7 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
                 "generated_image_url": PREVIOUS, "scene_image_prompt": "Paint a room",
             }),
             _get_owned_project=Mock(return_value={"id": "project", "name": "Fixture", "image_model_id": "base"}),
+            scene_visual_sheets=Mock(return_value=[]),
             supabase=Mock(**{"table.return_value.select.return_value.eq.return_value.execute.return_value.data": []}),
             reserve_project_credits=Mock(return_value=90), refund_project_credits=Mock(),
             _start_generation=Mock(return_value="token"), _finish_generation=Mock(),

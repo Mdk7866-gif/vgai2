@@ -46,6 +46,7 @@ type Reply<T> = { chat: Chat; credits_remaining?: number; item?: T };
 const MODELS = {
   "gpt-6-luna": { name: "GPT-6 Luna", cost: LIBRARY_CHAT_TEXT_COST["gpt-6-luna"] },
   "gpt-6.2-sol": { name: "GPT-6.2 Sol", cost: LIBRARY_CHAT_TEXT_COST["gpt-6.2-sol"] },
+  "gpt-6.3-astra": { name: "GPT-6.3 Astra", cost: LIBRARY_CHAT_TEXT_COST["gpt-6.3-astra"] },
 } as const;
 const DRAG_TYPE = "application/x-vgai-library-item";
 const STYLE_PREVIEW_PENDING = "Generating demo images…";

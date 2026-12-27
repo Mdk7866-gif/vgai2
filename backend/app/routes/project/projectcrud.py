@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
+from app.routes.project.folders import apply_folder_overrides, folder_library, folder_visual_sheets, owned_folder
 from app.cloudinary import copy_image_from_url, delete_media, delete_project_media, upload_image
 from app.schemas.character import MAX_CHARACTER_DESCRIPTION_WORDS, character_description_within_word_limit
 from app.schemas.project import (
@@ -113,11 +114,17 @@ async def create_project(
     payload: ProjectCreate,
     current_user: SupabaseUser = Depends(get_current_user),
 ):
-    """Creates a project, auto-snapshotting the user's default character(s) (a
-    user can have several — characters has no uniqueness constraint on is_default,
-    unlike style_templates) and default style template, if either exists."""
+    """Create a video from an owned folder without linking its working copies to library media."""
+    folder = owned_folder(str(payload.folder_id), current_user.id)
+    characters, styles = folder_library(folder, current_user.id)
+    characters = apply_folder_overrides(folder, characters)
+    styles = apply_folder_overrides(folder, styles)
+    visual_sheets = apply_folder_overrides(folder, folder_visual_sheets(folder["id"], current_user.id))
     new_project = {
         "user_id": current_user.id,
+        "folder_id": folder["id"],
+        "folder_context": folder["context"],
+        **(_style_template_snapshot(styles[0]) if styles else {}),
         "name": payload.name,
         "script": payload.script,
         "llm_model_id": "base",
@@ -128,40 +135,49 @@ async def create_project(
     project_row = created.data[0]
     project_id = project_row["id"]
 
-    default_characters = (
-        supabase.table("characters").select("*").eq("user_id", current_user.id).eq("is_default", True).execute()
-    )
-    if default_characters.data:
-        rows_to_insert = [
-            {
-                "project_id": project_id,
-                "snapshot_name": c["name"],
-                "snapshot_description": c["description"],
-                "snapshot_character_sheet_url": _copy_character_sheet_for_project(
-                    c["character_sheet_url"], current_user.id, project_id
-                ),
-            }
-            for c in default_characters.data
-        ]
-        supabase.table("project_characters").insert(rows_to_insert).execute()
-
-    default_style = (
-        supabase.table("style_templates")
-        .select("*")
-        .eq("user_id", current_user.id)
-        .eq("is_default", True)
-        .execute()
-    )
-    if default_style.data:
-        updated = (
-            supabase.table("projects")
-            .update(_style_template_snapshot(default_style.data[0]))
-            .eq("id", project_id)
-            .execute()
-        )
-        project_row = updated.data[0]
+    try:
+        if characters:
+            rows_to_insert = [
+                {
+                    "project_id": project_id,
+                    "snapshot_name": c["name"],
+                    "snapshot_description": c["description"],
+                    "snapshot_character_sheet_url": copy_image_from_url(
+                        c["character_sheet_url"], f"{current_user.id}/{project_id}/project_characters", "character"
+                    ),
+                }
+                for c in characters
+            ]
+            supabase.table("project_characters").insert(rows_to_insert).execute()
+        if visual_sheets:
+            snapshots = [
+                {"project_id": project_id, "source_sheet_id": s["id"], "kind": s["kind"], "name": s["name"],
+                 "description": s["description"], "image_urls": [
+                     copy_image_from_url(url, f"{current_user.id}/{project_id}/visual_sheets", s["kind"])
+                     for url in s["image_urls"]
+                 ]}
+                for s in visual_sheets
+            ]
+            supabase.table("video_visual_sheets").insert(snapshots).execute()
+    except Exception:
+        supabase.table("projects").delete().eq("id", project_id).eq("user_id", current_user.id).execute()
+        delete_project_media(current_user.id, project_id)
+        raise
 
     return project_row
+
+
+@router.post("/{project_id}/sync-folder-settings", response_model=Project)
+async def sync_folder_settings(project_id: str, current_user: SupabaseUser = Depends(get_current_user)):
+    project = _get_owned_project(project_id, current_user.id)
+    folder = owned_folder(project["folder_id"], current_user.id)
+    _, styles = folder_library(folder, current_user.id)
+    styles = apply_folder_overrides(folder, styles)
+    fields = {"folder_context": folder["context"]}
+    if styles:
+        fields.update(_style_template_snapshot(styles[0]))
+    return (supabase.table("projects").update(fields).eq("id", project_id)
+            .eq("user_id", current_user.id).execute().data[0])
 
 
 @router.get("/{project_id}", response_model=Project)

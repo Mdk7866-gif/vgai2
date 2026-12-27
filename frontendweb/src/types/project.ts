@@ -6,6 +6,8 @@ export type AnimationModelTier = "base" | "pro";
 
 export interface Project {
   id: string;
+  folder_id: string;
+  folder_context: string;
   user_id: string;
   name: string;
   script: string | null;

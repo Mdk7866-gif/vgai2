@@ -20,8 +20,8 @@
 
 export const IMAGE_BASE_CREDIT_COST = 5;
 export const IMAGE_PRO_CREDIT_COST = 25;
-export const LIBRARY_CHAT_TEXT_COST = { "gpt-6-luna": 2, "gpt-6.2-sol": 5 } as const;
-export const STUDIO_HELP_CREDIT_COST = 1;
+export const LIBRARY_CHAT_TEXT_COST = { "gpt-6-luna": 3, "gpt-6.2-sol": 6, "gpt-6.3-astra": 25 } as const;
+export const STUDIO_HELP_CREDIT_COST = 2;
 const ANIMATION_BASE_CREDIT_COST = 20;
 const ANIMATION_PRO_CREDIT_COST = 40;
 

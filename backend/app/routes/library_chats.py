@@ -47,8 +47,12 @@ router = APIRouter(prefix="/library-chats", tags=["library-chats"])
 Kind = Literal["style", "character"]
 ChatKind = Literal["style", "character", "workspace"]
 Ratio = Literal["16:9", "9:16"]
-Model = Literal["gpt-6-luna", "gpt-6.2-sol"]
-MODELS = {"gpt-6-luna": (OPENAI_TEXT_MODEL, 2), "gpt-6.2-sol": (OPENAI_PRO_SCENE_SPLIT_MODEL, 5)}
+Model = Literal["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"]
+MODELS = {
+    "gpt-6-luna": (OPENAI_TEXT_MODEL, 3),
+    "gpt-6.2-sol": (OPENAI_PRO_SCENE_SPLIT_MODEL, 6),
+    "gpt-6.3-astra": ("gpt-6.3-astra", 25),
+}
 SHEET_COST = IMAGE_BASE_CREDIT_COST
 MAX_EVENTS = 160
 MAX_REFERENCE_BYTES = 10 * 1024 * 1024

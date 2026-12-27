@@ -7,6 +7,7 @@ import { Check, Copy, ImageIcon, Layers, Loader2, Users, X } from "lucide-react"
 import { copyImagesToClipboard } from "@/lib/download";
 import type { ProjectCharacter } from "@/types/project";
 import type { Scene } from "@/types/scene";
+import type { VideoReferences } from "./SceneReferences";
 
 const BATCH_SIZE_OPTIONS = [5, 10, 20] as const;
 const DEFAULT_BATCH_SIZE = 10;
@@ -18,9 +19,10 @@ interface ManualImageGenerationPromptCopyPopUpProps {
   onClose: () => void;
   scenes: Scene[];
   projectCharacters: ProjectCharacter[];
+  references: VideoReferences;
 }
 
-function buildBatchPrompt(batchScenes: Scene[]): string {
+function buildBatchPrompt(batchScenes: Scene[], references: VideoReferences): string {
   const filenames = batchScenes.map((scene) => `scene_${scene.scene_number}.png`);
   const header =
     `Generate ${batchScenes.length} separate images from the prompts below, one image per prompt, in order. ` +
@@ -38,10 +40,13 @@ function buildBatchPrompt(batchScenes: Scene[]): string {
       const names = scene.involved_characters.map((c) => c.name);
       const charLine =
         names.length > 0 ? names.join(", ") : "None (no characters — object / environment / graphic only)";
+      const matches = new Set(references.links.filter(link => link.scene_id === scene.id).map(link => link.sheet_id));
+      const visuals = references.sheets.filter(sheet => matches.has(sheet.id)).map(sheet => `${sheet.kind} ${sheet.name}: ${sheet.description}`).join("\n");
       return (
         `--- Scene ${scene.scene_number} ---\n` +
         `File name: scene_${scene.scene_number}.png\n` +
-        `Reference sheet: ${charLine}\n` +
+        `Character reference sheets: ${charLine}\n` +
+        (visuals ? `Maintain the same props and locations from these references. Camera angles do not change the location.\n${visuals}\n` : "") +
         `Prompt: ${scene.scene_image_prompt || "(no image prompt)"}`
       );
     })
@@ -60,6 +65,7 @@ export const ManualImageGenerationPromptCopyPopUp = ({
   onClose,
   scenes,
   projectCharacters,
+  references,
 }: ManualImageGenerationPromptCopyPopUpProps) => {
   const [batchSize, setBatchSize] = useState<number>(DEFAULT_BATCH_SIZE);
   const [statusByBatch, setStatusByBatch] = useState<Record<number, CopyStatus>>({});
@@ -98,7 +104,7 @@ export const ManualImageGenerationPromptCopyPopUp = ({
   const handleCopyBatch = async (batchIndex: number, batchScenes: Scene[]) => {
     setStatusByBatch((prev) => ({ ...prev, [batchIndex]: "copying" }));
     try {
-      await navigator.clipboard.writeText(buildBatchPrompt(batchScenes));
+      await navigator.clipboard.writeText(buildBatchPrompt(batchScenes, references));
       setStatusByBatch((prev) => ({ ...prev, [batchIndex]: "copied" }));
     } catch {
       setStatusByBatch((prev) => ({ ...prev, [batchIndex]: "failed" }));

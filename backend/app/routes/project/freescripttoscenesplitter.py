@@ -7,7 +7,8 @@ from pydantic import ValidationError
 from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
-from app.credits import get_balance, reserve_project_credits
+from app.credits import get_balance
+from app.routes.project.manual_access import unlock
 from app.routes.project.projectcrud import _get_owned_project
 from app.routes.project.scenesplitcommon import (
     WORDS_PER_CREDIT_MANUAL,
@@ -93,12 +94,16 @@ async def generate_scenes_manual_charge(
     guaranteed to happen, and it isn't. Mirrors imagegeneration.py's
     generate_images_manual, which charges up front for the same reason."""
     project = _get_owned_project(payload.project_id, current_user.id)
-    _, cost = _validate_manual_preconditions(project)
-
-    new_balance = reserve_project_credits(
-        current_user.id, project["id"], project["name"], "llm", cost, "splitting the script into scenes (manual)"
+    script, cost = _validate_manual_preconditions(project)
+    characters = (
+        supabase.table("project_characters").select("id,snapshot_name,snapshot_description,snapshot_character_sheet_url")
+        .eq("project_id", project["id"]).order("id").execute().data
     )
-    return GenerateScenesManualChargeResponse(credits_spent=cost, credits_remaining=new_balance)
+    inputs = {k: v for k, v in project.items() if k.startswith("snapshot_styletemplate_") or k == "folder_context"}
+    visual_sheets = (supabase.table("video_visual_sheets").select("id,kind,name,description,image_urls")
+                     .eq("project_id", project["id"]).order("id").execute().data)
+    key = json.dumps([script, inputs, characters, visual_sheets], sort_keys=True)
+    return GenerateScenesManualChargeResponse(**unlock(current_user.id, project["id"], "llm", key, cost))
 
 
 @router.post("/generate_manual", response_model=GenerateScenesResponse | SceneSplitReview)
@@ -124,9 +129,11 @@ async def generate_scenes_manual(
         .execute()
     ).data)
 
+    visual_sheets = cast(list[dict], supabase.table("video_visual_sheets").select("id,kind,name,description")
+                         .eq("project_id", project["id"]).execute().data)
     try:
         inserted_scenes, scene_characters_rows, narration_check = await persist_scene_split(
-            project, characters, draft, script_format=payload.script_format,
+            project, characters, draft, script_format=payload.script_format, visual_sheets=visual_sheets,
             narration_confirmation=payload.narration_confirmation,
         )
     except SceneSplitStale as exc:

@@ -4,7 +4,9 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import type { Character } from "@/types/character";
 import type { StyleTemplate } from "@/types/styletemplate";
 
-export type LibraryAssetKind = "style" | "character";
+import type { VisualSheet } from "@/components/VisualSheetLibrary";
+
+export type LibraryAssetKind = "style" | "character" | "object" | "location";
 export type StudioPanel = "editor" | "help";
 export type LibraryAttachRequest = {
   kind: LibraryAssetKind;
@@ -12,15 +14,18 @@ export type LibraryAttachRequest = {
   identifier: string;
   requestId: number;
 };
-type SavedLibraryItem = { kind: LibraryAssetKind; item: StyleTemplate | Character; eventId: number };
+type LibraryItem = StyleTemplate | Character | VisualSheet;
+type SavedLibraryItem = { kind: LibraryAssetKind; item: LibraryItem; eventId: number };
 type SaveListener = (saved: SavedLibraryItem) => void;
 
 type LibraryEditorValue = {
   panel: StudioPanel | null;
   setPanel: (panel: StudioPanel | null) => void;
   attachment: LibraryAttachRequest | null;
+  folderRequest: { id: string; serial: number } | null;
+  requestFolder: (id: string) => void;
   requestAttach: (item: Omit<LibraryAttachRequest, "requestId">) => void;
-  publishSaved: (kind: LibraryAssetKind, item: StyleTemplate | Character) => void;
+  publishSaved: (kind: LibraryAssetKind, item: LibraryItem) => void;
   subscribeSaved: (listener: SaveListener) => () => void;
 };
 
@@ -29,12 +34,17 @@ const LibraryEditorContext = createContext<LibraryEditorValue | null>(null);
 export function LibraryEditorProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<StudioPanel | null>(null);
   const [attachment, setAttachment] = useState<LibraryAttachRequest | null>(null);
+  const [folderRequest, setFolderRequest] = useState<{ id: string; serial: number } | null>(null);
+  const requestFolder = useCallback((id: string) => {
+    setPanel("editor");
+    setFolderRequest(previous => ({ id, serial: (previous?.serial ?? 0) + 1 }));
+  }, []);
   const listeners = useRef(new Set<SaveListener>());
   const requestAttach = useCallback((item: Omit<LibraryAttachRequest, "requestId">) => {
     setPanel("editor");
     setAttachment((previous) => ({ ...item, requestId: (previous?.requestId ?? 0) + 1 }));
   }, []);
-  const publishSaved = useCallback((kind: LibraryAssetKind, item: StyleTemplate | Character) => {
+  const publishSaved = useCallback((kind: LibraryAssetKind, item: LibraryItem) => {
     const saved = { kind, item, eventId: Date.now() };
     listeners.current.forEach((listener) => listener(saved));
   }, []);
@@ -42,8 +52,8 @@ export function LibraryEditorProvider({ children }: { children: ReactNode }) {
     listeners.current.add(listener);
     return () => listeners.current.delete(listener);
   }, []);
-  const value = useMemo(() => ({ panel, setPanel, attachment, requestAttach, publishSaved, subscribeSaved }),
-    [panel, attachment, requestAttach, publishSaved, subscribeSaved]);
+  const value = useMemo(() => ({ panel, setPanel, attachment, folderRequest, requestFolder, requestAttach, publishSaved, subscribeSaved }),
+    [panel, attachment, folderRequest, requestFolder, requestAttach, publishSaved, subscribeSaved]);
   return <LibraryEditorContext.Provider value={value}>{children}</LibraryEditorContext.Provider>;
 }
 

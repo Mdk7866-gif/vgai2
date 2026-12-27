@@ -12,6 +12,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useLibraryEditor } from "@/context/LibraryEditorContext";
 import { authFetch } from "@/lib/api";
 import { parseCharacterImport } from "@/lib/characterShare";
+import SheetImportReview from "@/components/SheetImportReview";
 import type { Character, DefaultCharacter } from "@/types/character";
 import CharacterCard from "@/components/characters/CharacterCard";
 import DefaultCharacterCardPopUp from "@/components/characters/DefaultCharacterCardPopUp";
@@ -46,6 +47,7 @@ export default function CharactersPage() {
   const { requestAttach, subscribeSaved, setPanel } = useLibraryEditor();
   const importInputRef = React.useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [pendingImport, setPendingImport] = useState<ReturnType<typeof parseCharacterImport> | null>(null);
   const attachToChat = (item: { source: "library" | "starter"; identifier: string }) => {
     if (!requireAuth()) return;
     requestAttach({ kind: "character", ...item });
@@ -62,14 +64,7 @@ export default function CharactersPage() {
     if (!picked || !requireAuth()) return;
     setImporting(true);
     try {
-      const imported = parseCharacterImport(await picked.text());
-      const body = new FormData();
-      body.append("name", imported.name);
-      body.append("description", imported.description);
-      body.append("is_default", "false");
-      body.append("character_sheet", imported.sheet);
-      const created: Character = await authFetch("/characters/create", { method: "POST", body }).then((res) => res.json());
-      setCharacters((items) => [created, ...items]);
+      setPendingImport(parseCharacterImport(await picked.text()));
     } catch (err) {
       setAlert({ title: "Import failed", message: err instanceof Error ? err.message : "Could not import this character." });
     } finally {
@@ -431,6 +426,23 @@ export default function CharactersPage() {
         confirming={deleting}
       />
 
+      {pendingImport && <SheetImportReview name={pendingImport.name} description={pendingImport.description}
+        match={characters.find(row => row.name.trim().toLowerCase() === pendingImport.name.toLowerCase())}
+        close={() => setPendingImport(null)} busy={importing} onSave={async (name, id) => {
+          const existing = characters.find(row => row.id === id);
+          if (!existing && !pendingImport.sheet) throw new Error("A new character needs an image. Export the full character file or use Add Character to upload a sheet.");
+          setImporting(true);
+          try {
+            const body = new FormData();
+            body.append("name", name);
+            body.append("description", pendingImport.description);
+            body.append("is_default", String(existing?.is_default ?? false));
+            if (!existing && pendingImport.sheet) body.append("character_sheet", pendingImport.sheet);
+            const saved: Character = await authFetch(existing ? `/characters/update/${existing.id}` : "/characters/create", { method: existing ? "PUT" : "POST", body }).then(r => r.json());
+            setCharacters(rows => [saved, ...rows.filter(row => row.id !== saved.id)]);
+            setPendingImport(null);
+          } finally { setImporting(false); }
+        }} />}
       <AlertMessagePopUp
         isOpen={!!alert}
         onClose={() => setAlert(null)}

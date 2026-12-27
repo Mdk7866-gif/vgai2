@@ -123,6 +123,7 @@ class GenerateScenesResponse(BaseModel):
 
 class GenerateSceneImageRequest(BaseModel):
     scene_id: str
+    sync_animation: bool = False
 
 
 class GenerateSceneImageResponse(BaseModel):

@@ -37,6 +37,7 @@ router = APIRouter(prefix="/projects/scenes", tags=["scenes"])
 
 async def _build_scene_split_draft(
     project: dict, characters: list[dict], script: str, script_format: SceneScriptFormat,
+    visual_sheets: list[dict] | None = None,
 ) -> SceneSplitDraft:
     api_key = SecretStr(settings.CHATGPT_PAID_API_KEY) if settings.CHATGPT_PAID_API_KEY else None
     if project["llm_model_id"] == "pro":
@@ -54,9 +55,12 @@ async def _build_scene_split_draft(
 
     structured_llm = llm.with_structured_output(SceneSplitDraft)
 
+    visual_brief = "\n".join(f"{row['kind']} {row['name']}: {row['description']}" for row in visual_sheets or [])
     human = (
+        f"Video context (not narration): {project.get('folder_context') or 'None'}\n\n"
         f"{format_style_brief(project)}\n\n"
         f"Characters available:\n{format_characters(characters)}\n\n"
+        f"Visual sheets available:\n{visual_brief or 'None'}\n\n"
         f"Full script:\n{script}"
     )
 
@@ -97,12 +101,15 @@ async def generate_scenes_automatic(
         .execute()
     ).data)
 
+    visual_sheets = cast(list[dict], supabase.table("video_visual_sheets").select("id,kind,name,description")
+                         .eq("project_id", project["id"]).execute().data)
+
     # Reserved before the LLM call, not after it succeeds — see app/credits.py.
     new_balance = reserve_project_credits(
         current_user.id, project["id"], project["name"], "llm", cost, "splitting the script into scenes"
     )
     try:
-        draft = await _build_scene_split_draft(project, characters, script, payload.script_format)
+        draft = await _build_scene_split_draft(project, characters, script, payload.script_format, visual_sheets)
         latest_project = _get_owned_project(payload.project_id, current_user.id)
         if (latest_project.get("script") or "").strip() != script:
             raise HTTPException(
@@ -115,7 +122,7 @@ async def generate_scenes_automatic(
 
     try:
         inserted_scenes, scene_characters_rows, narration_check = await persist_scene_split(
-            latest_project, characters, draft, script_format=payload.script_format,
+            latest_project, characters, draft, script_format=payload.script_format, visual_sheets=visual_sheets,
         )
     except SceneSplitInvalid as exc:
         refund_project_credits(current_user.id, project["id"], project["name"], "llm", cost)

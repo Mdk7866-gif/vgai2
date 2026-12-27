@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -15,6 +16,8 @@ AnimationModelTier = Literal["base", "pro"]
 
 
 class Project(BaseModel):
+    folder_id: str
+    folder_context: str = ""
     id: str
     user_id: str
     name: str
@@ -58,7 +61,8 @@ class Project(BaseModel):
 
 
 class ProjectCreate(BaseModel):
-    name: str
+    folder_id: UUID
+    name: str = Field(min_length=1, max_length=200, pattern=r"\S")
     script: str | None = None
 
 
@@ -92,6 +96,7 @@ class ProjectUpdate(BaseModel):
     edit only.
     """
 
+    folder_context: str = Field(default="", max_length=12000)
     name: str | None = None
     script: str | None = None
     is_liked: bool | None = None

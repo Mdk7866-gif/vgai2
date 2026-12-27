@@ -863,3 +863,120 @@ alter table admin_credit_grants enable row level security;
 alter table default_style_templates enable row level security;
 alter table default_characters enable row level security;
 alter table contact_submissions enable row level security;
+
+create table video_folders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  name text not null check (length(btrim(name)) between 1 and 120),
+  context text not null default '' check (length(context) <= 12000),
+  character_ids uuid[],
+  style_id uuid references style_templates(id) on delete set null,
+  use_default_style boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (user_id, id)
+);
+alter table video_folders add column sheet_overrides jsonb not null default '{}';
+alter table video_folders enable row level security;
+create unique index video_folder_names on video_folders(user_id, lower(btrim(name)));
+alter table projects add column folder_id uuid not null,
+  add column folder_context text not null default '',
+  add constraint video_folder_owner foreign key(user_id, folder_id) references video_folders(user_id, id);
+create index projects_by_folder on projects(user_id, folder_id);
+create table manual_unlocks (
+  project_id uuid not null references projects(id) on delete cascade,
+  kind text not null check (kind in ('image','llm')),
+  fingerprint text not null,
+  primary key (project_id, kind, fingerprint)
+);
+alter table manual_unlocks enable row level security;
+revoke all on public.video_folders, public.manual_unlocks from public, anon, authenticated;
+grant select, insert, update, delete on public.video_folders, public.manual_unlocks to service_role;
+create or replace function public.unlock_manual(p_user_id uuid, p_project_id uuid, p_kind text, p_key text, p_cost integer)
+returns jsonb language plpgsql security invoker set search_path = public as $$
+declare
+  v_name varchar;
+  v_balance numeric;
+  v_paid integer := 0;
+begin
+  select name into strict v_name from projects where id=p_project_id and user_id=p_user_id for update;
+  if p_cost is null or p_cost < 1 then raise exception 'INVALID_COST'; end if;
+  insert into manual_unlocks values (p_project_id, p_kind, p_key) on conflict do nothing;
+  if found then
+    v_balance := spend_credits(p_user_id, p_cost, false);
+    perform add_project_expense(p_user_id, p_project_id, v_name, p_kind, p_cost);
+    v_paid := p_cost;
+  else
+    select current_credit_balance into strict v_balance from users where id=p_user_id;
+  end if;
+  return jsonb_build_object('credits_remaining', v_balance, 'credits_spent', v_paid);
+end $$;
+revoke all on function public.unlock_manual(uuid,uuid,text,text,integer) from public, anon, authenticated;
+grant execute on function public.unlock_manual(uuid,uuid,text,text,integer) to service_role;
+
+create unique index characters_owner_sheet_name on characters(user_id, lower(btrim(name)));
+create unique index style_templates_owner_sheet_name on style_templates(user_id, lower(btrim(name)));
+create table visual_sheets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  kind text not null check (kind in ('object', 'location')),
+  name text not null check (length(btrim(name)) between 1 and 200),
+  description text not null check (length(btrim(description)) between 1 and 12000),
+  image_urls text[] not null default '{}' check (cardinality(image_urls) <= 2),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, id)
+);
+create unique index visual_sheets_owner_kind_name on visual_sheets(user_id, kind, lower(btrim(name)));
+create table starter_visual_sheets (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('object', 'location')),
+  slug text not null check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  name text not null check (length(btrim(name)) between 1 and 200),
+  description text not null check (length(btrim(description)) between 1 and 12000),
+  image_urls text[] not null default '{}' check (cardinality(image_urls) <= 2),
+  is_published boolean not null default false,
+  sort_order integer not null default 0,
+  unique (kind, slug)
+);
+create index starter_visual_sheets_published on starter_visual_sheets(kind, sort_order) where is_published;
+insert into public.starter_visual_sheets(kind, slug, name, description, is_published, sort_order) values
+  ('object', 'reusable-water-bottle', 'Reusable Water Bottle', 'Matte teal 750 mL steel bottle. Cylindrical body, subtly rounded shoulder, black screw cap with a loop and a narrow brushed-steel band at the base. No branding or text. All views show the same cap, proportions and materials.', true, 0),
+  ('location', 'residential-front-gate', 'Residential Front Gate', 'Quiet residential street. A cream house faces the street behind a low terracotta wall and a black iron gate. A broad tree stands street-side to the left when facing the gate. Keep the conversation outside; reverse views show the same street and gate surroundings without entering the house.', true, 0)
+on conflict (kind, slug) do nothing;
+create table folder_visual_sheets (
+  user_id uuid not null,
+  folder_id uuid not null,
+  sheet_id uuid not null,
+  primary key (folder_id, sheet_id),
+  foreign key (user_id, folder_id) references video_folders(user_id, id) on delete cascade,
+  foreign key (user_id, sheet_id) references visual_sheets(user_id, id) on delete cascade
+);
+create table video_visual_sheets (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references projects(id) on delete cascade,
+  source_sheet_id uuid references visual_sheets(id) on delete set null,
+  kind text not null check (kind in ('object', 'location')),
+  name text not null check (length(btrim(name)) between 1 and 200),
+  description text not null check (length(btrim(description)) between 1 and 12000),
+  image_urls text[] not null default '{}' check (cardinality(image_urls) <= 2),
+  unique (project_id, id)
+);
+create unique index video_visual_sheets_names on video_visual_sheets(project_id, kind, lower(btrim(name)));
+create unique index scenes_project_scene_key on scenes(project_id, id);
+create table scene_visual_sheets (
+  project_id uuid not null,
+  scene_id uuid not null,
+  sheet_id uuid not null,
+  primary key (scene_id, sheet_id),
+  foreign key (project_id, scene_id) references scenes(project_id, id) on delete cascade,
+  foreign key (project_id, sheet_id) references video_visual_sheets(project_id, id) on delete cascade
+);
+alter table public.visual_sheets enable row level security;
+alter table public.starter_visual_sheets enable row level security;
+alter table public.folder_visual_sheets enable row level security;
+alter table public.video_visual_sheets enable row level security;
+alter table public.scene_visual_sheets enable row level security;
+revoke all on public.visual_sheets, public.starter_visual_sheets, public.folder_visual_sheets,
+  public.video_visual_sheets, public.scene_visual_sheets from public, anon, authenticated;
+grant select, insert, update, delete on public.visual_sheets, public.starter_visual_sheets,
+  public.folder_visual_sheets, public.video_visual_sheets, public.scene_visual_sheets to service_role;

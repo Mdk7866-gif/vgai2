@@ -15,7 +15,7 @@ const FILE_MAX_BYTES = 14 * 1024 * 1024;
 
 const slugify = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-+|-+$)/g, "") || "character";
 
-export function parseCharacterImport(raw: string): { name: string; description: string; sheet: File } {
+export function parseCharacterImport(raw: string): { name: string; description: string; sheet?: File } {
   if (new Blob([raw]).size > FILE_MAX_BYTES) throw new CharacterImportError("This character file is larger than 14 MB.");
   let data: unknown;
   try { data = JSON.parse(raw); } catch { throw new CharacterImportError("This file isn't valid JSON."); }
@@ -34,7 +34,8 @@ export function parseCharacterImport(raw: string): { name: string; description: 
     throw new CharacterImportError(`The description must be ${DESCRIPTION_MAX_WORDS} words or fewer.`);
   }
   const sheet = obj.character_sheet;
-  if (typeof sheet !== "object" || sheet === null) throw new CharacterImportError("The character sheet image is missing.");
+  if (sheet == null) return { name: obj.name.trim(), description: obj.description.trim() };
+  if (typeof sheet !== "object") throw new CharacterImportError("The character sheet image is not valid.");
   const image = sheet as Record<string, unknown>;
   if (image.mime !== "image/png" && image.mime !== "image/jpeg" && image.mime !== "image/webp") {
     throw new CharacterImportError("The character sheet must be a PNG, JPEG, or WebP image.");

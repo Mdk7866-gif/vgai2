@@ -9,6 +9,10 @@
 - [Admin migration ledger](../../../vgai2admin/migration/README.md): incremental order and last recorded application status. [Older customer migrations](../../migration/) cover credits/tokens and style extras. Neither backend's REST client applies DDL. A committed file does not prove the live database has it.
 - For actual usage inspect `backend/app/routes/`, `backend/app/schemas/` and `frontendweb/src/types/` **in the affected app(s)**. Data shared in storage does not mean identical public and privileged responses.
 
+## Folder rollout
+
+Run pending [010](../../../vgai2admin/migration/010_video_folders.sql) then [011](../../../vgai2admin/migration/011_visual_sheets.sql) during a coordinated customer app update. Existing `projects` IDs remain the video workspace IDs consumed by both apps. `folder_id` becomes mandatory, so stop old customer writes during the migration and do not reopen them until both updated customer services are ready. 011 preserves library IDs while suffixing later duplicates. Neither migration deletes Cloudinary files or resets customer data. The admin's read-only project lookup can continue using `projects` IDs.
+
 ## When a change crosses the boundary
 
 1. Identify writers, readers and data owners. See [access](access.md), [catalogs](catalogs.md), [media](media.md) and [ledger](ledger.md) as relevant. Read the other repository's AGENTS before modifying it. Don't expand a purely local edit unnecessarily.

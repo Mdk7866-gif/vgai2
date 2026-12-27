@@ -15,7 +15,7 @@ import { useLibraryEditor, type StudioPanel } from "@/context/LibraryEditorConte
 export const MainLayout = ({ children }: { children: React.ReactNode }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const pathname = usePathname();
-  const isLibrary = pathname === "/style_templates" || pathname === "/characters";
+  const isLibrary = ["/style_templates", "/characters", "/objects", "/locations"].includes(pathname);
   const { user, requireAuth } = useAuth();
   const { panel, setPanel } = useLibraryEditor();
   const requestedFocus = useRef(false);

@@ -1,12 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BookOpenText, Clapperboard, Download, FolderOpen, Images, Layers3, Loader2, Palette, Plus, Sparkles, Users, Workflow } from "lucide-react";
+import { ArrowRight, BookOpenText, Clapperboard, Download, FolderOpen, Images, Layers3, Palette, Plus, Sparkles, Users, Workflow } from "lucide-react";
 import HomePageAllowOnlyTheseUserAccessCard from "@/components/HomePageAllowOnlyTheseUserAccessCard";
-import AlertMessagePopUp from "@/components/AlertMessagePopUp";
 import LibrarySearch from "@/components/LibrarySearch";
 import { useAuth } from "@/context/AuthContext";
 import { useProjects } from "@/context/ProjectsContext";
@@ -26,10 +25,7 @@ const publicCapabilities = [
 export default function Home() {
   const router = useRouter();
   const { user, requireAuth, accessMode, loading: authLoading } = useAuth();
-  const { projects, loading, createProject } = useProjects();
-  const [creating, setCreating] = useState(false);
-  const creatingRef = useRef(false);
-  const [alert, setAlert] = useState<string | null>(null);
+  const { projects, loading } = useProjects();
   const [step, setStep] = useState(0);
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(6);
@@ -37,26 +33,13 @@ export default function Home() {
   const firstName = typeof fullName === "string" ? fullName.trim().split(/\s+/)[0] : "";
   const returning = Boolean(user && projects.length);
   const inviteOnly = !authLoading && !user && accessMode === "allowed_only";
-  const newestFirst = [...projects].sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+  const newestFirst = projects.filter(project => !project.is_hidden).sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
   const newest = newestFirst[0];
   const filtered = newestFirst.filter((project) => project.name.toLowerCase().includes(query.trim().toLowerCase()));
   const activeStep = steps[step];
   const StepIcon = activeStep.icon;
 
-  const createNewProject = async () => {
-    if (creatingRef.current || !requireAuth()) return;
-    creatingRef.current = true;
-    setCreating(true);
-    try {
-      const project = await createProject(`Untitled project ${projects.length + 1}`);
-      router.push(`/project_folder/${project.id}`);
-    } catch (error) {
-      setAlert(error instanceof Error ? error.message : "Could not create the project. Please try again.");
-    } finally {
-      creatingRef.current = false;
-      setCreating(false);
-    }
-  };
+  const openFolders = () => { if (requireAuth()) router.push("/folders"); };
 
   return (
     <div className="home-page min-w-0 space-y-8 pb-12">
@@ -80,9 +63,8 @@ export default function Home() {
             {inviteOnly ? (
               <a href="#request-access" className="studio-primary">Request access <ArrowRight className="h-4 w-4" /></a>
             ) : (
-              <button onClick={createNewProject} disabled={creating || authLoading} className="studio-primary">
-                {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                {creating ? "Creating project…" : returning ? "New project" : "Start with my script"}
+              <button onClick={openFolders} disabled={authLoading} className="studio-primary">
+                <Plus className="h-4 w-4" /> Project folders
               </button>
             )}
             {user ? <Link href="/generate_script" className="studio-secondary"><BookOpenText className="h-4 w-4" />Script studio</Link> : (
@@ -119,9 +101,9 @@ export default function Home() {
       </section>
 
       <section aria-label="Product update" className="rounded-2xl border border-brand-100 bg-brand-50/70 px-5 py-4 dark:border-brand-400/20 dark:bg-brand-400/10">
-        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 24.12.2026v5</p>
+        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 27.12.2026v6</p>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-          Open the AI Editor from any page to create characters and styles, or use the Help button to ask how vgAI2 works in English, Hindi, or Hinglish. Manual scene splitting now starts with one Copy prompt button, and scene image and animation previews line up side by side.
+          Group videos by channel or client in Project Folders. Reuse object and location contact sheets alongside your characters and style, then open a scene’s References to copy its prompt and images. Reopening manual tools with unchanged inputs no longer charges again.
         </p>
       </section>
 
@@ -166,7 +148,7 @@ export default function Home() {
             <div className="rounded-3xl border border-dashed border-slate-300 p-8 text-center dark:border-white/15">
               <h3 className="font-semibold text-slate-900 dark:text-white">Your first video starts with a script.</h3>
               <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500 dark:text-slate-400">Create a project, paste your script, and choose a visual style. You can edit everything as you go.</p>
-              <button onClick={createNewProject} disabled={creating} className="studio-primary mt-5"><Plus className="h-4 w-4" />Create a project</button>
+              <button onClick={openFolders} className="studio-primary mt-5"><Plus className="h-4 w-4" />Open project folders</button>
             </div>
           ) : filtered.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-white/15"><p className="text-slate-600 dark:text-slate-300">No projects match your search.</p><button onClick={() => setQuery("")} className="mt-3 text-sm font-semibold text-brand-600 dark:text-brand-300">Clear search</button></div>
@@ -196,7 +178,6 @@ export default function Home() {
           </Link>
         ))}
       </section>
-      <AlertMessagePopUp isOpen={Boolean(alert)} onClose={() => setAlert(null)} title="Could not create project" message={alert ?? ""} type="error" />
     </div>
   );
 }

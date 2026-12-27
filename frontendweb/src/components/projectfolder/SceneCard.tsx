@@ -27,10 +27,13 @@ import AlertMessagePopUp from "@/components/AlertMessagePopUp";
 import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import VideoPlayingCardPopUp from "@/components/VideoPlayingCardPopUp";
+import SceneReferences, { type VideoReferences } from "./SceneReferences";
 import type { Scene } from "@/types/scene";
 import type { ProjectCharacter } from "@/types/project";
 
 interface SceneCardProps {
+  references: VideoReferences;
+  onReferenceChange: (id: string, checked: boolean) => void;
   scene: Scene;
   projectCharacters: ProjectCharacter[];
   videoAspectRatio?: string | null;
@@ -56,6 +59,8 @@ const textareaClass =
   "w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-400 transition-all resize-none";
 
 export const SceneCard = ({
+  references,
+  onReferenceChange,
   scene,
   projectCharacters,
   videoAspectRatio,
@@ -122,7 +127,6 @@ export const SceneCard = ({
   // Regenerate/Upload, which already handle prompt consistency themselves.
   const [syncAnimationConfirmOpen, setSyncAnimationConfirmOpen] = useState(false);
   const [syncingAnimation, setSyncingAnimation] = useState(false);
-  const suppressPromptSyncRef = useRef(false);
 
   const [charPopoverOpen, setCharPopoverOpen] = useState(false);
   const charButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -172,11 +176,6 @@ export const SceneCard = ({
     const trimmed = imagePrompt.trim();
     if (trimmed === (scene.scene_image_prompt ?? "")) return;
     await persist({ scene_image_prompt: imagePrompt });
-    if (suppressPromptSyncRef.current) {
-      suppressPromptSyncRef.current = false;
-      return;
-    }
-    if (trimmed) setSyncAnimationConfirmOpen(true);
   };
 
   const handleConfirmSyncAnimationPrompt = async () => {
@@ -315,7 +314,6 @@ export const SceneCard = ({
   };
 
   const handleGenerateImage = async () => {
-    suppressPromptSyncRef.current = true;
     const imagePromptNeedsSaving = imagePrompt.trim() !== (scene.scene_image_prompt ?? "");
     if (imagePromptNeedsSaving) {
       const saved = await persist({ scene_image_prompt: imagePrompt });
@@ -343,7 +341,7 @@ export const SceneCard = ({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scene_id: scene.id }),
+          body: JSON.stringify({ scene_id: scene.id, sync_animation: Boolean(scene.generated_image_url) && hasEditedImagePrompt }),
           signal: controller.signal,
         }
       );
@@ -580,6 +578,7 @@ export const SceneCard = ({
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
+          <SceneReferences scene={scene} characters={projectCharacters} prompt={imagePrompt} references={references} onChange={onReferenceChange} />
         </div>
         <span className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
           {savingField && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -681,8 +680,10 @@ export const SceneCard = ({
                     : "Describe how this scene's image should animate…"
                 }
                 rows={5}
+                readOnly={generatingImage || syncingAnimation}
                 className={`${textareaClass} text-[14px] lg:flex-1 lg:min-h-0`}
               />
+              {activeTab === "animation" && <button type="button" className={`${labeledCopyButtonClass} self-start`} disabled={!imagePrompt.trim() || generatingImage || savingField || syncingAnimation} onClick={() => setSyncAnimationConfirmOpen(true)}>Sync with image prompt · {PROMPT_REWRITE_CREDIT_COST} credit</button>}
             </div>
 
             <div className="flex items-center justify-between pt-2 mt-auto border-t border-slate-100 dark:border-slate-700/60">
@@ -748,7 +749,7 @@ export const SceneCard = ({
                         title={
                           scene.generated_image_url
                             ? hasEditedImagePrompt
-                              ? "Generates an image from your edited prompt exactly as written"
+                              ? "Uses your edited prompt and syncs the animation prompt at no extra cost"
                               : `Rewrites the image & animation prompts with AI (+${PROMPT_REWRITE_CREDIT_COST} credit) and generates a fresh image from them`
                             : undefined
                         }
@@ -759,7 +760,6 @@ export const SceneCard = ({
                       </button>
                       <button
                         onClick={() => {
-                          suppressPromptSyncRef.current = true;
                           imageFileInputRef.current?.click();
                         }}
                         disabled={uploadingImage}

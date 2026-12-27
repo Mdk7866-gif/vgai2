@@ -23,6 +23,7 @@ from app.routes.project.imagegeneration import (
 from app.openai_client import OPENAI_TEXT_MODEL, OPENAI_TEXT_REASONING_EFFORT
 from app.routes.project.projectcrud import _get_owned_project
 from app.routes.project.scenesplitcommon import format_style_brief
+from app.routes.project.video_references import scene_visual_sheets, visual_prompt
 from app.schemas.scene import GenerateSceneImageRequest, GenerateSceneImageResponse, Scene
 from app.supabase import supabase
 
@@ -113,6 +114,25 @@ def _reference_urls_for_scene(scene_id: str) -> list[str]:
     return [c["snapshot_character_sheet_url"] for c in characters]
 
 
+async def draft_synced_animation(project: dict, scene: dict) -> str:
+    human = (
+        f"{format_style_brief(project)}\n\n"
+        f"New image prompt: {scene['scene_image_prompt']}\n"
+        f"Previous animation prompt (for continuity): {scene.get('scene_animation_prompt') or '(none set)'}\n"
+        f"Scene narration text: {scene['scene_text']}"
+    )
+    try:
+        structured_llm = _rewrite_llm().with_structured_output(_AnimationPromptRewrite)
+        draft = await structured_llm.ainvoke(
+            [SystemMessage(content=SYNC_ANIMATION_SYSTEM_MESSAGE), HumanMessage(content=human)]
+        )
+        if isinstance(draft, _AnimationPromptRewrite) and draft.animation_prompt.strip():
+            return draft.animation_prompt.strip()
+    except Exception as exc:
+        raise HTTPException(502, "Could not synchronize the animation prompt.") from exc
+    raise HTTPException(502, "The model returned no usable animation prompt.")
+
+
 @router.post("/sync_animation_prompt", response_model=GenerateSceneImageResponse)
 async def sync_animation_prompt(
     payload: GenerateSceneImageRequest,
@@ -138,29 +158,15 @@ async def sync_animation_prompt(
         "updating the animation prompt to match an edited image prompt",
     )
 
-    human = (
-        f"{format_style_brief(project)}\n\n"
-        f"New image prompt: {scene['scene_image_prompt']}\n"
-        f"Previous animation prompt (for continuity): {scene.get('scene_animation_prompt') or '(none set)'}\n"
-        f"Scene narration text: {scene['scene_text']}"
-    )
     try:
-        structured_llm = _rewrite_llm().with_structured_output(_AnimationPromptRewrite)
-        draft = await structured_llm.ainvoke(
-            [SystemMessage(content=SYNC_ANIMATION_SYSTEM_MESSAGE), HumanMessage(content=human)]
-        )
-        if not isinstance(draft, _AnimationPromptRewrite):
-            raise HTTPException(status_code=502, detail="Failed to rewrite the animation prompt.")
+        animation_prompt = await draft_synced_animation(project, scene)
     except HTTPException:
         refund_project_credits(current_user.id, project["id"], project["name"], "llm", REWRITE_CREDIT_COST)
         raise
-    except Exception as e:
-        refund_project_credits(current_user.id, project["id"], project["name"], "llm", REWRITE_CREDIT_COST)
-        raise HTTPException(status_code=502, detail=f"Failed to rewrite the animation prompt: {e}")
 
     updated = (
         supabase.table("scenes")
-        .update({"scene_animation_prompt": draft.animation_prompt.strip()})
+        .update({"scene_animation_prompt": animation_prompt})
         .eq("id", scene["id"])
         .execute()
         .data[0]
@@ -251,7 +257,8 @@ async def regenerate_scene_image(
     # Step 2: generate the image from the rewritten prompt -- same
     # reserve/refund/generation-token/cleanup shape as generate_scene_image.
     image_model, quality, image_cost = _model_quality_and_cost(project["image_model_id"])
-    reference_urls = _reference_urls_for_scene(scene["id"])
+    new_image_prompt, reference_urls = visual_prompt(new_image_prompt, _reference_urls_for_scene(scene["id"]),
+                                                    scene_visual_sheets(project["id"], scene["id"]))
     size = _image_size_for(project.get("snapshot_styletemplate_image_aspect_ratio"))
     previous_image_url = scene.get("generated_image_url")
 

@@ -143,6 +143,7 @@ function prepareManualResponse(raw: string): PreparedManualResponse {
 }
 
 interface GenerateScenesManualPopUpProps {
+  visualSheets: import("@/components/VisualSheetLibrary").VisualSheet[];
   isOpen: boolean;
   onClose: () => void;
   project: Project;
@@ -155,7 +156,7 @@ interface GenerateScenesManualPopUpProps {
  * SceneSplitDraft/SceneDraft/VideoMetadataDraft pydantic models expect (see
  * scenesplitcommon.py + freescripttoscenesplitter.py's parser) — if either side's
  * schema changes, keep this in sync. */
-function buildManualPrompt(project: Project, characters: ProjectCharacter[], scriptFormat: SceneScriptFormat): string {
+function buildManualPrompt(project: Project, characters: ProjectCharacter[], scriptFormat: SceneScriptFormat, visualSheets: GenerateScenesManualPopUpProps["visualSheets"]): string {
   const styleBrief = [
     `Style template name: ${project.snapshot_styletemplate_name ?? ""}`,
     `Image style prompt: ${project.snapshot_styletemplate_image_prompt ?? ""}`,
@@ -175,7 +176,7 @@ function buildManualPrompt(project: Project, characters: ProjectCharacter[], scr
 
   return `ACTION REQUIRED: Split the full narration script below into scenes for vgAI2 now. In your first reply, return the complete JSON breakdown with scene text, image prompts, animation prompts, and video metadata. This is the task to execute, not background context or a request to choose a deliverable. Do not acknowledge the attachments, ask follow-up questions, or offer options. Any attached images are optional character references, not separate tasks. If no images are attached, use the written character descriptions.
 
-The style template and the character list are the only creative direction. Do not assume a topic, a host, a channel name, or a visual style that those inputs do not state. The same rules apply to every subject.
+Use the style template, video context, and reference lists as creative direction, never narration. Do not assume a topic, a host, a channel name, or a visual style that those inputs do not state. The same rules apply to every subject.
 
 Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JSON) shaped EXACTLY like this:
 
@@ -186,7 +187,9 @@ Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JS
       "scene_text": "the exact slice of narration this scene covers",
       "scene_image_prompt": "a prompt for generating this scene's specific visual — subject, action, setting, framing — WITHOUT restating the overall art style",
       "scene_animation_prompt": "a prompt for animating this scene's image — camera movement, motion — also WITHOUT restating the art style",
-      "involved_character_names": ["exact character name(s) from the list below appearing in this scene, empty array if none"]
+      "involved_character_names": ["exact character name(s) from the list below appearing in this scene, empty array if none"],
+      "involved_object_names": [],
+      "involved_location_names": []
     }
   ],
   "metadata": {
@@ -212,7 +215,7 @@ Rules:
 - Use a listed character only when this sentence needs them to explain, react, narrate, or be the subject. Do not put the same character in every scene unless their description or the style description says they appear throughout. involved_character_names must match the given names exactly, or be an empty array.
 - If a character description is a roster of several named people, those labels are the only identities on that sheet. Use the exact label in the prompt to choose the right person and their listed look. Do not swap outfits, merge two people, or invent another name. Do not tell the image to print that name unless this scene_text or the style description requires that visible writing.
 - If the script names people who are not in the character list, choose one age, face, hair, and outfit the first time they appear and repeat that same description in every later scene about them. Do not add those names to involved_character_names.
-- One main subject taken from that sentence. When the sentence changes, change the place, the cast, or the subject.
+- Give each scene one main subject. Use exact object and location names from the reference list only for sheets relevant to that scene; use empty arrays when none apply. Include more than one location only if the scene actually changes location. Keep characters in the same place during continuous action even when the camera angle changes.
 - scene_image_prompt is 4 or 5 concrete sentences: subject, action, place, framing, and any visible writing. Do not restate the art style.
 - scene_animation_prompt is 2 to 4 sentences of motion for this shot only. Do not restate the art style. The video model gets only the scene image and this prompt, not the character sheet. Tie each person's motion to distinct visible cues from the image prompt, such as their clothes, hair, prop, or starting position, never to a name alone. This applies even when all the people come from one sheet.
 - Any date, weekday, year, number, name, or label drawn in the image is copied from this scene_text. If the year is not in the sentence, do not draw a year. If a fact is unclear, draw no writing. Do not invent a calendar, certificate, chart, ticker, or document the sentence is not about. When a chart or number belongs, it fills the frame and its labels match the sentence.
@@ -229,6 +232,12 @@ ${styleBrief}
 Characters available:
 ${charactersBrief}
 
+Video context (not narration):
+${project.folder_context || "None"}
+
+Object and location sheets:
+${visualSheets.map(s => `${s.kind}: ${s.name} — ${s.description}`).join("\n") || "None"}
+
 Full script:
 ${project.script ?? ""}
 
@@ -237,6 +246,7 @@ Split the full script above now. Reply with the single complete JSON object only
 }
 
 export const GenerateScenesManualPopUp = ({
+  visualSheets,
   isOpen,
   onClose,
   project,
@@ -255,7 +265,7 @@ export const GenerateScenesManualPopUp = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [review, setReview] = useState<SceneSplitReview | null>(null);
 
-  const prompt = useMemo(() => buildManualPrompt(project, projectCharacters, scriptFormat), [project, projectCharacters, scriptFormat]);
+  const prompt = useMemo(() => buildManualPrompt(project, projectCharacters, scriptFormat, visualSheets), [project, projectCharacters, scriptFormat, visualSheets]);
   const cost = Math.ceil(countWords(project.script ?? "") / WORDS_PER_CREDIT_MANUAL) || 0;
 
   const handleCopyPrompt = async () => {
@@ -373,7 +383,7 @@ export const GenerateScenesManualPopUp = ({
             <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/30 text-[12.5px] text-emerald-700 dark:text-emerald-400">
               <CreditCoinIcon className="w-3.5 h-3.5 flex-shrink-0" />
               <span>
-                <strong>{cost} credits</strong> were already charged when you opened this — pasting the chatbot&apos;s
+                This prompt is unlocked. Reopening with the same saved inputs is free, and pasting the chatbot&apos;s
                 response back below is free, including retries.
               </span>
             </div>

@@ -13,6 +13,7 @@ type Reply = { answer: string; credits_remaining: number };
 const MAX_VISIBLE_TURNS = 25;
 const PAGES: Record<string, string> = {
   "/": "Overview", "/characters": "Characters", "/style_templates": "Style Templates",
+  "/folders": "Project folders", "/objects": "Objects", "/locations": "Locations",
   "/generate_script": "Generate Scripts", "/profile": "Profile", "/pricing": "Pricing",
 };
 const EXAMPLES = ["How do I split a script into scenes?", "How do I create a character sheet?", "Credits kaise use hote hain?"];
@@ -44,7 +45,7 @@ export default function StudioHelp({ open, pathname, userId, requireAuth, onClos
     setPending(true);
     setError("");
     try {
-      const page = pathname.startsWith("/project_folder/") ? "Project workspace" : PAGES[pathname];
+      const page = pathname.startsWith("/project_folder/") ? "Project workspace" : pathname.startsWith("/folders/") ? "Project folders" : PAGES[pathname];
       const res = await authFetch("/studio-help/messages", {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({ question: text, history: turns.slice(-3), page }),
@@ -93,7 +94,7 @@ export default function StudioHelp({ open, pathname, userId, requireAuth, onClos
           maxLength={1200} rows={2} placeholder="Ask a question about vgAI2…" className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm dark:border-white/15 dark:bg-slate-900" />
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-slate-500 dark:text-slate-400">{lowBalance ? "Not enough credits to send." : "Luna · Enter to send · Shift+Enter for a new line"}</p>
-          <button type="submit" disabled={!question.trim() || pending || lowBalance} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:opacity-50"><ArrowUp className="size-3.5" /> Send <CreditCoinIcon className="size-4" /> {STUDIO_HELP_CREDIT_COST} credit</button>
+          <button type="submit" disabled={!question.trim() || pending || lowBalance} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover disabled:opacity-50"><ArrowUp className="size-3.5" /> Send <CreditCoinIcon className="size-4" /> {STUDIO_HELP_CREDIT_COST} credits</button>
         </div>
       </form> : <button type="button" onClick={requireAuth} className="rounded-lg bg-action px-3 py-2 text-xs font-semibold text-action-foreground hover:bg-action-hover">Sign in to ask Help</button>}
     </footer>

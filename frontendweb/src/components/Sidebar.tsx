@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Users, LayoutTemplate, Sparkles, Heart, FolderKanban, Folder, House, LogIn, X, Plus, Trash2, CheckSquare, Square, Loader2, Eye, EyeOff } from "lucide-react";
+import { Users, LayoutTemplate, Package, MapPin, Sparkles, Heart, FolderKanban, Folder, House, LogIn, X, Plus, Trash2, CheckSquare, Square, Loader2, Eye, EyeOff } from "lucide-react";
 import Logo from "./Logo";
 import { useAuth } from "@/context/AuthContext";
 import { useProjects, type ProjectListItem } from "@/context/ProjectsContext";
@@ -20,6 +20,8 @@ interface SidebarProps {
 const libraryItems = [
     { icon: House, label: "Overview", href: "/" },
     { icon: Users, label: "Characters", href: "/characters" },
+    { icon: Package, label: "Objects", href: "/objects" },
+    { icon: MapPin, label: "Locations", href: "/locations" },
     { icon: LayoutTemplate, label: "Style Templates", href: "/style_templates" },
     { icon: Sparkles, label: "Generate Scripts", href: "/generate_script" },
     { icon: Heart, label: "Liked Projects", href: "/liked_projects" },
@@ -29,7 +31,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
     const pathname = usePathname();
     const router = useRouter();
     const { user, openLoginModal, requireAuth, loading: authLoading } = useAuth();
-    const { projects, loading, createProject, removeProject, removeProjects, toggleLike, setProjectHidden } = useProjects();
+    const { projects, folders, loading, saveFolder, removeProject, removeProjects, toggleLike, setProjectHidden } = useProjects();
 
     const [newProjectName, setNewProjectName] = useState("");
     const [creating, setCreating] = useState(false);
@@ -53,12 +55,12 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
         if (!name) return;
         setCreating(true);
         try {
-            const created = await createProject(name);
+            const created = await saveFolder({ name, context: "", style_id: null, use_default_style: true, character_ids: null });
             setNewProjectName("");
-            router.push(`/project_folder/${created.id}`);
+            router.push(`/folders/${created.id}`);
             onClose?.();
         } catch (err) {
-            setAlert({ title: "Failed to create project", message: err instanceof Error ? err.message : "Something went wrong." });
+            setAlert({ title: "Failed to create folder", message: err instanceof Error ? err.message : "Something went wrong." });
         } finally {
             setCreating(false);
         }
@@ -183,7 +185,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                     <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3 px-3">
                       <div className="flex items-center gap-2">
                         <FolderKanban className="w-3.5 h-3.5" />
-                        Project Folders
+                        <Link href="/folders" onClick={onClose} className="hover:underline">Project Folders</Link>
                       </div>
                       {user && visibleProjects.length > 0 && (
                         <button
@@ -225,6 +227,10 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                         </div>
                     ) : (
                         <>
+                            <nav aria-label="Project folders" className="mb-3 max-h-40 space-y-1 overflow-y-auto px-1">
+                              {folders.map(folder => <Link key={folder.id} href={`/folders/${folder.id}`} onClick={onClose} aria-current={pathname === `/folders/${folder.id}` ? "page" : undefined} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-100 aria-[current=page]:bg-brand-500/10 dark:hover:bg-surface"><Folder className="size-4 shrink-0 text-brand-500" /><span className="truncate">{folder.name}</span></Link>)}
+                            </nav>
+                            {visibleProjects.length > 0 && <p className="mb-1 px-3 text-xs font-semibold text-slate-500">Recent videos</p>}
                             {selectingProjects && (
                               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-brand-200 dark:border-brand-500/30 bg-brand-50/70 dark:bg-brand-500/10 px-3 py-2">
                                 <button
@@ -252,7 +258,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                                     </div>
                                 ) : visibleProjects.length === 0 ? (
                                     <div className="mx-1 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center">
-                                        <p className="text-[13px] text-slate-500 dark:text-slate-400">{hiddenProjects.length > 0 ? "All projects are hidden." : "No projects yet."}</p>
+                                        <p className="text-[13px] text-slate-500 dark:text-slate-400">{hiddenProjects.length > 0 ? "All videos are hidden." : "No videos yet."}</p>
                                     </div>
                                 ) : (
                                     visibleProjects.map((project) => {
@@ -312,7 +318,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                                                             onClick={() => handleSetProjectHidden(project, true)}
                                                             disabled={hidingId === project.id}
                                                             aria-label={`Hide ${project.name}`}
-                                                            title="Hide project"
+                                                            title="Hide video"
                                                             className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition cursor-pointer disabled:opacity-60"
                                                         >
                                                             {hidingId === project.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -340,7 +346,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                                         aria-expanded={hiddenProjectsOpen}
                                         className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-semibold text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 rounded-xl cursor-pointer"
                                     >
-                                        <span className="inline-flex items-center gap-2"><EyeOff className="h-3.5 w-3.5" />Hidden Projects ({hiddenProjects.length})</span>
+                                        <span className="inline-flex items-center gap-2"><EyeOff className="h-3.5 w-3.5" />Hidden videos ({hiddenProjects.length})</span>
                                         <span>{hiddenProjectsOpen ? "Hide" : "Show"}</span>
                                     </button>
                                     {hiddenProjectsOpen && (
@@ -359,7 +365,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                                                         onClick={() => handleSetProjectHidden(project, false)}
                                                         disabled={hidingId === project.id}
                                                         aria-label={`Restore ${project.name}`}
-                                                        title="Restore project"
+                                                        title="Restore video"
                                                         className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-brand-600 dark:hover:text-brand-300 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition cursor-pointer disabled:opacity-60"
                                                     >
                                                         {hidingId === project.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
@@ -376,8 +382,8 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                                     value={newProjectName}
                                     onChange={(e) => setNewProjectName(e.target.value)}
                                     onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-                                    placeholder="New project name"
-                                    aria-label="New project name"
+                                    placeholder="New folder name"
+                                    aria-label="New folder name"
                                     className="flex-1 min-w-0 px-3 py-2 text-[13px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-400 transition-all"
                                 />
                                 <button
@@ -398,7 +404,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                 isOpen={!!deleteTarget}
                 onClose={() => !deleting && setDeleteTarget(null)}
                 onConfirm={confirmDelete}
-                title="Delete Project"
+                title="Delete video"
                 message={`Are you sure you want to delete "${deleteTarget?.name}"? This will permanently delete its scenes, imported characters, and generated media. This action cannot be undone.`}
                 confirmText="Delete"
                 cancelText="Cancel"
@@ -411,7 +417,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                 onClose={() => !bulkDeleting && setBulkDeleteOpen(false)}
                 onConfirm={confirmBulkDelete}
                 title={`Delete ${selectedProjectIds.length} Projects`}
-                message={`Are you sure you want to permanently delete ${selectedProjectIds.length} selected project folder${selectedProjectIds.length === 1 ? "" : "s"}? Their scenes, imported characters, and generated media will be deleted. This action cannot be undone.`}
+                message={`Are you sure you want to permanently delete ${selectedProjectIds.length} selected video${selectedProjectIds.length === 1 ? "" : "s"}? Their scenes, reference copies, and generated media will be deleted. This action cannot be undone.`}
                 confirmText={`Delete ${selectedProjectIds.length} Projects`}
                 cancelText="Cancel"
                 isDestructive
