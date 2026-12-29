@@ -134,7 +134,16 @@ def delete_project_media(user_id: str, project_id: str) -> None:
 
     for resource_type in ("image", "video"):
         try:
-            cloudinary.api.delete_resources_by_prefix(folder, resource_type=resource_type)
+            cursor = None
+            seen = set()
+            while True:
+                result = cloudinary.api.delete_resources_by_prefix(
+                    f"{folder}/", resource_type=resource_type, next_cursor=cursor, timeout=15,
+                )
+                cursor = result.get("next_cursor")
+                if not result.get("partial") or not cursor or cursor in seen:
+                    break
+                seen.add(cursor)
         except Exception:
             pass
 

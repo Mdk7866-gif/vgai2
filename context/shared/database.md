@@ -15,6 +15,8 @@ Run pending [010](../../../vgai2admin/migration/010_video_folders.sql) then [011
 
 Project libraries require [012](../../../vgai2admin/migration/012_folder_asset_libraries.sql) after 011. Pause customer and admin writes, verify the target schema and back up, then run 012 from the Supabase SQL Editor. Roll out the folder-scoped customer services and the admin legacy-image guard before resuming writes. The one-time backfill puts personal assets and older chats in **My Existing Assets** (suffixing conflicts), copies prior folder selections and text overrides into those projects, and keeps explicitly linked chats with their folders when valid. The migration retains legacy rows/URLs and does not rewrite videos, scenes, credit records, or Cloudinary files. Verify folder/default counts, representative videos, and chat history before reopening writes.
 
+Complete project deletion requires [013](../../../vgai2admin/migration/013_delete_project_with_contents.sql) after 012. The migration itself deletes no rows; it installs the service-role-only operation and enforces folder ownership for new chat references. Applying 013 does not require rerunning 012.
+
 ## When a change crosses the boundary
 
 1. Identify writers, readers and data owners. See [access](access.md), [catalogs](catalogs.md), [media](media.md) and [ledger](ledger.md) as relevant. Read the other repository's AGENTS before modifying it. Don't expand a purely local edit unnecessarily.

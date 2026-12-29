@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { FileDown } from "lucide-react";
 import { CreditCoinIcon } from "@/components/CreditCoinIcon";
 import { StudioDialog } from "@/components/StudioContextDialog";
+import StudioLoading from "@/components/StudioLoading";
 import { useAuth } from "@/context/AuthContext";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import { authFetch } from "@/lib/api";
@@ -73,9 +74,11 @@ export default function LibraryImportButton({ folderId, kind, onImported }: { fo
     {file && owner === user?.id && <StudioDialog title={result ? "Import results" : "Review library import"} close={close} busy={busy}>
       <div className="space-y-4 text-sm">
         <p className="break-all text-slate-500 dark:text-slate-400">{file.name}</p>
-        {busy && <p role="status">{preview ? "Saving project assets…" : "Checking the file…"}</p>}
         {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
-        {result ? <>
+        {busy ? <StudioLoading
+          title={preview ? `Importing ${selected.length} ${selected.length === 1 ? "asset" : "assets"}…` : "Checking your file…"}
+          detail={preview ? "We’re saving your selected assets and images. Keep this page open for the results." : "We’re checking what’s inside. You’ll review the assets and price before anything is saved or charged."}
+        /> : result ? <>
           <p role="status">Saved {result.saved.length} {result.saved.length === 1 ? "asset" : "assets"}. Charged <strong><ImportCost amount={result.charged} /></strong>.</p>
           {!!result.saved.length && <ul className="space-y-1">{result.saved.map(row => <li key={row.index} className="break-words">{row.item.name} · {sheetKindLabels[row.item.kind]}</li>)}</ul>}
           {!!result.issues.length && <ul className="space-y-1 text-red-700 dark:text-red-300">{result.issues.map(issue => <li key={issue.index}>{names.get(issue.index) ?? `Asset ${issue.index + 1}`} — {issue.message} No charge.</li>)}</ul>}
@@ -87,15 +90,16 @@ export default function LibraryImportButton({ folderId, kind, onImported }: { fo
             {preview.sheets.map(row => <li key={row.index} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3">
               <span className="min-w-0 break-words"><strong>{row.name}</strong><span className="block text-slate-500 dark:text-slate-400">{sheetKindLabels[row.kind]} · {row.status}{row.status === "modified" && row.previous_name !== row.name ? ` · Was ${row.previous_name}` : ""} · {row.images} {row.images === 1 ? "image" : "images"}</span></span>
               {row.status === "unchanged" || choices[row.index] === "skip" ? <span className="text-xs text-slate-500 dark:text-slate-400">No charge</span> : <ImportCost amount={preview.unit_cost} />}
-              {row.status !== "unchanged" && <label className="col-span-2 sm:col-span-1"><span className="sr-only">Import action for {row.name}</span><select disabled={busy} className="min-h-10 max-w-full rounded-lg border border-slate-300 bg-background px-2 dark:border-slate-700" value={choices[row.index]} onChange={e => setChoices(current => ({ ...current, [row.index]: e.target.value as Choice }))}>
+              {row.status !== "unchanged" && <label className="col-span-2 sm:col-span-1"><span className="sr-only">Import action for {row.name}</span><select className="min-h-10 max-w-full rounded-lg border border-slate-300 bg-background px-2 dark:border-slate-700" value={choices[row.index]} onChange={e => setChoices(current => ({ ...current, [row.index]: e.target.value as Choice }))}>
                 {row.status === "modified" && <option value="update">Update existing</option>}<option value="new">Save as new</option><option value="skip">Skip</option>
               </select></label>}
             </li>)}
           </ul>}
           {!!preview.issues.length && <ul className="space-y-1 text-red-700 dark:text-red-300">{preview.issues.map(issue => <li key={issue.index}>Asset {issue.index + 1} skipped: {issue.message}</li>)}</ul>}
           <p><strong className="inline-flex items-center gap-2" aria-live="polite">Total: <ImportCost amount={total} /></strong>{balance !== null && total > balance ? " · Not enough credits" : ""}</p>
-          <div className="flex flex-wrap gap-2"><button type="button" className="studio-primary" disabled={busy || !selected.length || (balance !== null && total > balance)} onClick={() => void commit()}>Import selected <ImportCost amount={total} /></button><button type="button" className="studio-secondary" disabled={busy} onClick={close}>{selected.length ? "Cancel" : "Close"}</button></div>
+          <div className="flex flex-wrap gap-2"><button type="button" className="studio-primary" disabled={!selected.length || (balance !== null && total > balance)} onClick={() => void commit()}>Import selected <ImportCost amount={total} /></button><button type="button" className="studio-secondary" onClick={close}>{selected.length ? "Cancel" : "Close"}</button></div>
         </>}
+        {!busy && !preview && error && <button type="button" className="studio-secondary" onClick={close}>Close</button>}
       </div>
     </StudioDialog>}
   </>;

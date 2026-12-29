@@ -40,6 +40,16 @@ class StudioHelpTests(unittest.TestCase):
         self.assertEqual([m.type for m in messages], ["system", "human", "ai", "human"])
         self.assertEqual(messages[-1].content, "Character kaise banega?")
 
+    def test_project_folder_help_contains_current_workflows(self):
+        response = self.ask(question="How do I reuse assets?", page="Project folders")
+        self.assertEqual(response.status_code, 200)
+        prompt = self.invoke.call_args.args[0][0].content
+        self.assertIn("Project folders.", prompt)
+        self.assertIn("creates independent assets and images", prompt)
+        self.assertIn("puts the saved context", prompt)
+        self.assertIn("Delete project and all contents", prompt)
+        self.assertNotIn("choose or create another folder to move them", prompt)
+
     def test_invalid_payloads_do_not_reserve_or_invoke(self):
         for data in (
             {"question": "  "}, {"question": "q" * 1201}, {"page": "/project_folder/private-id"},

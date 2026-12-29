@@ -1069,3 +1069,36 @@ create table public.folder_asset_migration_log (version integer primary key);
 alter table public.folder_asset_migration_log enable row level security;
 revoke all on public.folder_asset_migration_log from public, anon, authenticated;
 insert into public.folder_asset_migration_log values (12);
+
+alter table public.library_ai_chats add constraint library_ai_chats_folder_owner
+  foreign key (user_id, folder_id) references public.video_folders(user_id, id) on delete cascade;
+
+create or replace function public.delete_project_with_contents(p_owner uuid, p_folder uuid, p_confirmation text)
+returns jsonb language plpgsql set search_path = '' as $$
+declare folder_name text; videos uuid[]; chats uuid[]; images text[];
+begin
+  select name into folder_name from public.video_folders where user_id = p_owner and id = p_folder for update;
+  if not found then raise exception 'FOLDER_NOT_FOUND' using errcode = 'P0001'; end if;
+  if p_confirmation is distinct from folder_name then
+    raise exception 'FOLDER_CONFIRMATION_MISMATCH' using errcode = 'P0001';
+  end if;
+
+  -- Serialize against editor leases, including a request that has just claimed a chat.
+  perform 1 from public.library_ai_chats where user_id = p_owner and folder_id = p_folder order by id for update;
+  if exists (select 1 from public.library_ai_chats where user_id = p_owner and folder_id = p_folder
+             and busy_until > clock_timestamp()) then
+    raise exception 'FOLDER_CHAT_BUSY' using errcode = 'P0001';
+  end if;
+  with removed as (delete from public.library_ai_chats where user_id = p_owner and folder_id = p_folder returning id)
+  select coalesce(array_agg(id), '{}') into chats from removed;
+  with removed as (delete from public.projects where user_id = p_owner and folder_id = p_folder returning id)
+  select coalesce(array_agg(id), '{}') into videos from removed;
+  with removed as (delete from public.folder_assets where user_id = p_owner and folder_id = p_folder returning image_urls)
+  select coalesce(array_agg(url), '{}') into images from removed cross join lateral unnest(image_urls) as url;
+  delete from public.video_folders where user_id = p_owner and id = p_folder;
+
+  return jsonb_build_object('video_ids', videos, 'chat_ids', chats, 'asset_urls', images);
+end;
+$$;
+revoke all on function public.delete_project_with_contents(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.delete_project_with_contents(uuid, uuid, text) to service_role;

@@ -12,11 +12,10 @@ type HelpTurn = { question: string; answer: string };
 type Reply = { answer: string; credits_remaining: number };
 const MAX_VISIBLE_TURNS = 25;
 const PAGES: Record<string, string> = {
-  "/": "Overview", "/characters": "Characters", "/style_templates": "Style Templates",
-  "/folders": "Project folders", "/objects": "Objects", "/locations": "Locations",
+  "/": "Overview", "/folders": "Project folders",
   "/generate_script": "Generate Scripts", "/profile": "Profile", "/pricing": "Pricing",
 };
-const EXAMPLES = ["How do I split a script into scenes?", "How do I create a character sheet?", "Credits kaise use hote hain?"];
+const EXAMPLES = ["How do I split a script into scenes?", "How do I copy assets between projects?", "Credits kaise use hote hain?"];
 
 export default function StudioHelp({ open, pathname, userId, requireAuth, onClose }: {
   open: boolean; pathname: string; userId?: string; requireAuth: () => boolean; onClose: () => void;

@@ -2,9 +2,10 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
-import { ArrowRight, CircleCheck, Copy, Download, FolderInput, ImageOff, LayoutTemplate, MapPin, Package, Pencil, Plus, Sparkles, Star, Trash2, Users } from "lucide-react";
+import { ArrowRight, CircleCheck, Copy, Download, FolderInput, ImageOff, Pencil, Plus, Sparkles, Star, Trash2 } from "lucide-react";
 import { StudioDialog } from "@/components/StudioContextDialog";
 import StudioContextDialog from "@/components/StudioContextDialog";
+import StudioLoading from "@/components/StudioLoading";
 import { CreditCoinIcon } from "@/components/CreditCoinIcon";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import MultipleImageViewCardPopUp from "@/components/MultipleImageViewCardPopUp";
@@ -26,7 +27,6 @@ const panel = "rounded-2xl border border-slate-200 bg-surface p-4 dark:border-sl
 const field = "mt-1 w-full min-h-11 rounded-xl border border-slate-300 bg-background px-3 py-2 text-sm dark:border-slate-700";
 const muted = "text-sm text-slate-600 dark:text-slate-400";
 const danger = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50";
-const icons = { character: Users, style: LayoutTemplate, object: Package, location: MapPin };
 const json = (body: unknown) => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const errorText = (err: unknown) => err instanceof Error ? err.message : "Something went wrong. Please try again.";
 
@@ -46,7 +46,9 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
   const projectContext = `${folder.name}\n\n${folder.context || "(No project context saved yet.)"}`;
   const brief = `${AI_CONTEXT}\n\n## Current project\n${projectContext}\n\n## Current assets (text only; get actual images and paths from the exported ZIP)\n${JSON.stringify(assets.map(asset => ({ ...assetAsSheet(asset, true), inherited_by_new_videos: asset.is_default })), null, 2)}`;
   async function save(event: FormEvent) {
-    event.preventDefault(); setSaving(true); setError(""); setNotice("");
+    event.preventDefault();
+    if (saving || context === folder.context) return;
+    setSaving(true); setError(""); setNotice("");
     try { const saved = await saveFolder({ context }, folder.id); setContext(saved.context); setNotice("Project context saved for future videos and AI chats."); }
     catch (err) { setError(errorText(err)); }
     finally { setSaving(false); }
@@ -69,7 +71,6 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
   }
 
   return <div className="space-y-4">
-    <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">{assetKinds.map(kind => { const Icon = icons[kind]; const rows = assets.filter(a => a.kind === kind); return <button type="button" key={kind} onClick={() => openTab(kind)} className={`${panel} flex min-h-20 items-center gap-2 text-left hover:border-brand-400`}><Icon className="size-5 shrink-0 text-brand-500" /><span className="min-w-0 flex-1"><strong className="block text-sm">{assetTabs[kind]}</strong><span className={muted}>{rows.length} total · {rows.filter(a => a.is_default).length} default</span></span><ArrowRight className="hidden size-4 shrink-0 sm:block" /></button>; })}</div>
     <form onSubmit={save} className={`${panel} space-y-3`}>
       <div><h2 className="text-lg font-semibold">Project context</h2><p className={muted}>Describe the audience, story world, brand, or visual rules that should stay consistent.</p></div>
       <textarea className={field} aria-label="Project context" rows={4} maxLength={12000} value={context} onChange={e => setContext(e.target.value)} placeholder="E.g. Hindi moral stories for children, set in one recurring village." />
@@ -78,11 +79,11 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
     <section className={`${panel} space-y-3`}><div><h2 className="text-lg font-semibold">Create with external AI</h2><p className={muted}>Paste the project brief into ChatGPT or Gemini. Export a ZIP when the assistant needs the actual reference images. Import the finished assets here.</p></div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="studio-primary" onClick={() => void copy()}><Copy className="size-4" />Copy AI context</button>
-        <button type="button" className="studio-secondary" disabled={!assets.length || !!exportStatus} onClick={() => void exportAll()}><Download className="size-4" />Export asset library</button>
+        <button type="button" className="studio-secondary" disabled={!assets.length || !!exportStatus} onClick={() => void exportAll()}><Download className="size-4" />{exportStatus ? "Preparing export…" : "Export asset library"}</button>
         <LibraryImportButton folderId={folder.id} onImported={merge} />
       </div>
       <p className={`flex flex-wrap items-center gap-1.5 ${muted}`}><CreditCoinIcon className="size-4 shrink-0" />2 credits per saved asset. Unchanged assets are skipped.</p>
-      {exportStatus && <p role="status" className={muted}>{exportStatus}</p>}
+      {exportStatus && <StudioLoading title={exportStatus} detail="We’re collecting the references for your ZIP." />}
       {!!parts.length && <div className="space-y-2"><p className={muted}>This library was split into smaller ZIPs. Download each part.</p><div className="flex flex-wrap gap-2">{parts.map((file, i) => <button key={file.name} type="button" className="studio-secondary" onClick={() => downloadLibraryZip(file)}><Download className="size-4" />Part {i + 1} of {parts.length}</button>)}</div></div>}
     </section>
     <section className={`${panel} space-y-3`}>
@@ -146,6 +147,7 @@ export function ProjectAssetCollection({ folder, assets, kind, merge, refresh }:
     {deleting && <StudioDialog title={`Delete ${deleting.name}?`} close={() => setDeleting(undefined)} busy={!!busy}>
       <p className={muted}>This removes the asset from this project library. Copies in existing videos or other folders stay intact.</p>
       {deleteError && <p role="alert" className="mt-3 text-sm text-red-600">{deleteError}</p>}
+      {busy && <div className="mt-3"><StudioLoading title="Deleting asset…" /></div>}
       <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="studio-secondary" disabled={!!busy} onClick={() => setDeleting(undefined)}>Cancel</button><button type="button" className={danger} disabled={!!busy} onClick={() => void remove(deleting)}>{busy ? "Deleting…" : "Delete asset"}</button></div>
     </StudioDialog>}
   </section>;
@@ -244,7 +246,8 @@ function AssetForm({ folderId, kind, existing, close, saved }: { folderId: strin
         {generated.map((file, i) => <div key={`${file.name}-${i}`} className={`flex items-center justify-between gap-2 ${muted}`}>{file.name}<button type="button" className="studio-secondary" onClick={() => setGenerated(rows => rows.filter((_, index) => i !== index))}>Remove draft</button></div>)}
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-      {busy === "generate" && <p role="status" className={muted}>Generating contact sheet…</p>}
+      {busy === "generate" && <StudioLoading title="Generating your contact sheet…" detail="This can take a little while. The draft will appear here when it’s ready." />}
+      {busy === "save" && <StudioLoading title="Saving asset…" detail="We’re saving your changes and any new images." />}
       <div className="flex flex-wrap justify-end gap-2"><button type="button" className="studio-secondary" disabled={!!busy} onClick={close}>Cancel</button><button className="studio-primary" type="submit" disabled={!!busy || !name.trim() || !description.trim() || (kind === "style" && !styleValid) || (kind === "character" && (characterWords > 500 || (!files.length && !existing?.image_urls.length)))}>{busy === "save" ? "Saving…" : "Save asset"}</button></div>
     </form>
   </StudioDialog>;
@@ -269,7 +272,7 @@ function StarterPicker({ folderId, kind, close, onSaved }: { folderId: string; k
   }
   return <StudioDialog title={`Starter ${assetTabs[kind].toLowerCase()}`} close={close} busy={busy}>
     <p className={muted}>Copy a starter into this folder for free, then make it your own.</p>
-    {!items && !error && <p role="status" className={`mt-3 ${muted}`}>Loading starters…</p>}
+    {((!items && !error) || busy) && <div className="mt-3"><StudioLoading title={busy ? "Copying starter into this project…" : "Loading starters…"} /></div>}
     {items?.length === 0 && <p className={`mt-3 ${muted}`}>No starters are published for this type yet.</p>}
     {error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
     <div className="mt-3 grid gap-3 sm:grid-cols-2">{items?.map(item => <article key={item.slug} className={`${panel} space-y-2`}>
@@ -322,11 +325,12 @@ function CopyAssets({ folder, close, onCopied }: { folder: VideoFolder; close: (
   }
   return <StudioDialog title="Copy from another project" close={close} busy={busy}><div className="space-y-3">
     <label className="block text-sm font-medium">Source folder<select className={field} disabled={busy} value={source} onChange={e => { setSource(e.target.value); setSelected([]); setError(""); setQuery(""); setCopied([]); }}><option value="">Choose a project folder</option>{folders.filter(f => f.id !== folder.id).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-    {source && !ready && !error && <p role="status" className={muted}>Loading assets…</p>}
+    {source && !ready && !error && <StudioLoading title="Loading assets from this project…" />}
     {ready && <><input className={field} aria-label="Search assets to copy" placeholder="Search assets to copy" value={query} onChange={e => setQuery(e.target.value)} />
       {!shown.length && <p className={muted}>No matching assets.</p>}
       <ul className="max-h-60 divide-y divide-slate-200 overflow-y-auto dark:divide-slate-700">{shown.map(row => <li key={row.id}><label className="flex min-h-10 items-center gap-2 py-2 text-sm"><input type="checkbox" checked={selected.includes(row.id)} disabled={busy || (selected.length >= 40 && !selected.includes(row.id))} onChange={e => setSelected(prev => e.target.checked ? [...prev, row.id] : prev.filter(id => id !== row.id))} /><span className="min-w-0 break-words">{row.name} · <span className={muted}>{sheetKindLabels[row.kind]}</span></span></label></li>)}</ul>
     </>}
+    {busy && <StudioLoading title={`Copying ${selected.length} ${selected.length === 1 ? "asset" : "assets"}…`} detail="We’re making independent copies of the selected assets and their images." />}
     {copied.length > 0 && <CopySuccess assets={copied} folderName={folder.name} />}
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
     <div className="flex flex-wrap justify-end gap-2">

@@ -27,7 +27,7 @@ interface ProjectsContextType {
   refresh: () => Promise<void>;
   folders: VideoFolder[];
   saveFolder: (settings: Partial<Omit<VideoFolder, "id">>, id?: string) => Promise<VideoFolder>;
-  removeFolder: (id: string, destination?: string, discardAssets?: boolean) => Promise<void>;
+  removeFolder: (id: string, confirmation: string) => Promise<void>;
   scriptToImport: { name: string; script: string } | null;
   stageScript: (draft: { name: string; script: string } | null) => void;
   createProject: (folderId: string, name: string, script?: string) => Promise<ProjectListItem>;
@@ -136,23 +136,13 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     return folder;
   }, []);
 
-  const removeFolder = useCallback(async (id: string, destination?: string, discardAssets?: boolean) => {
-    const query = new URLSearchParams();
-    if (destination) query.set("move_to", destination);
-    if (discardAssets) query.set("discard_assets", "true");
-    const path = `/folders/${id}?${query}`;
-    try {
-      await authFetch(path, { method: "DELETE" });
-    } catch (err) {
-      // Folder membership can change in another tab while the dialog is open.
-      await refresh();
-      throw err;
-    }
+  const removeFolder = useCallback(async (id: string, confirmation: string) => {
+    await authFetch(`/folders/${id}/delete-all`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmation }),
+    });
+    setProjects(rows => rows.filter(row => row.folder_id !== id));
     setFolders(rows => rows.filter(row => row.id !== id));
-    if (destination) {
-      setProjects(rows => rows.map(row => row.folder_id === id ? { ...row, folder_id: destination } : row));
-    }
-  }, [refresh]);
+  }, []);
 
   const createProject = useCallback(async (folderId: string, name: string, script?: string) => {
     const res = await authFetch("/projects/create", {

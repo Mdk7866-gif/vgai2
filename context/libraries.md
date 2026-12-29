@@ -1,6 +1,6 @@
 # Project asset libraries
 
-Open `/folders/[folder_id]` and select **Asset Library**, **Characters**, **Style Templates**, **Objects**, or **Locations**. Old global library and AI context URLs redirect to `/folders`. `ProjectAssets.tsx` and `backend/app/routes/project/folder_assets.py` own the customer library. See [shared catalog rules](shared/catalogs.md) for starter and video snapshot contracts.
+Open `/folders/[folder_id]` and select **Asset Library**, **Characters**, **Style Templates**, **Objects**, or **Locations**. The four asset tabs show live totals for that project, including non-default assets. Old global library and AI context URLs redirect to `/folders`. `ProjectAssets.tsx` and `backend/app/routes/project/folder_assets.py` own the customer library. See [shared catalog rules](shared/catalogs.md) for starter and video snapshot contracts.
 
 ## Create, copy and reuse
 
@@ -14,7 +14,7 @@ Open `/folders/[folder_id]` and select **Asset Library**, **Characters**, **Styl
 
 ZIP v1 uses root `manifest.json` with `format: "vgai2-library"`, `version: 1`, and `sheets`. Each sheet contains its kind, name, description, any style fields, and local paths under `images/`. Preserve an exported `asset_id` to propose editing the same asset in its original project. Per ZIP: 40 sheets, 80 MB uploaded/expanded, up to 10 MB per PNG/JPEG/WebP image. Legacy JSON/TXT sheets are also accepted where sufficient; remote image URLs are not fetched.
 
-Review is free and shows the selection and total with the gold credit coin. A known, unchanged asset is skipped. For a modified asset in the same folder choose **Update existing**, **Save as new**, or **Skip**. Update checks the version shown at review; a stale update does not overwrite newer edits. Unknown IDs and ordinary imports become independent assets, with numeric suffixes when names conflict. Only successfully saved sheets cost **2 credits each**, regardless of image count; failures after reservation are refunded. The type tabs restrict import to that type; Asset Library allows mixed ZIPs.
+Import shows separate **Checking your file** and **Importing assets** wait states, so the review and confirmed save are distinct. Export shows how many assets have been collected; copy, save, and contact sheet generation also show when they’re in progress. Review is free and shows the selection and total with the gold credit coin. A known, unchanged asset is skipped. For a modified asset in the same folder choose **Update existing**, **Save as new**, or **Skip**. Update checks the version shown at review; a stale update does not overwrite newer edits. Unknown IDs and ordinary imports become independent assets, with numeric suffixes when names conflict. Only successfully saved sheets cost **2 credits each**, regardless of image count; failures after reservation are refunded. The type tabs restrict import to that type; Asset Library allows mixed ZIPs.
 
 ## AI Editor
 

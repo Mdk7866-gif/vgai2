@@ -4,15 +4,15 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ArrowLeft, ArrowRight, Clapperboard, Eye, EyeOff, Folder, Heart, LibraryBig, Pencil, Plus, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Clapperboard, Eye, EyeOff, Folder, Heart, Pencil, Plus, Trash2 } from "lucide-react";
 import { StudioDialog } from "@/components/StudioContextDialog";
+import StudioLoading from "@/components/StudioLoading";
 import LibrarySearch from "@/components/LibrarySearch";
 import Pagination from "@/components/Pagination";
 import { useAuth } from "@/context/AuthContext";
 import { useLibraryEditor } from "@/context/LibraryEditorContext";
 import { useProjects, type ProjectListItem, type VideoFolder } from "@/context/ProjectsContext";
 import { usePagination } from "@/hooks/usePagination";
-import { ApiRequestError } from "@/lib/api";
 import { assetKinds, assetTabs, getFolderAssets, type ProjectAsset } from "@/lib/projectAssets";
 import type { LibraryKind } from "@/lib/libraryBundle";
 import { ProjectAssetCollection, ProjectAssetOverview } from "./ProjectAssets";
@@ -44,7 +44,7 @@ export default function VideoFolders({ folderId, tab }: { folderId?: string; tab
     finally { setBusy(false); }
   }
 
-  if (authLoading || (user && loading)) return <p role="status" className={muted}>Loading project folders…</p>;
+  if (authLoading || (user && loading)) return <StudioLoading title="Loading project folders…" />;
   if (!user) return <div className={panel}><h1 className="text-xl font-semibold">Project folders</h1><p className={`my-3 ${muted}`}>Sign in to manage your videos and assets together.</p><button type="button" className="studio-primary" onClick={() => requireAuth()}>Sign in</button></div>;
   if (folderId && !folder) return <div className={panel}><h1 className="font-semibold">Project folder not found</h1><Link className="studio-secondary mt-3" href="/folders">See your project folders</Link></div>;
   if (folder) return <FolderDetail key={`${user.id}:${folder.id}`} folder={folder} tab={tabs.find(item => item.id === tab)?.id ?? "videos"} />;
@@ -93,23 +93,25 @@ function FolderDetail({ folder, tab }: { folder: VideoFolder; tab: Tab }) {
   }), [subscribeSaved, merge, folder.id]);
   const videos = projects.filter(p => p.folder_id === folder.id);
   const targetTab = tab;
+  const assetCounts = { character: 0, style: 0, object: 0, location: 0 };
+  for (const asset of assets ?? []) assetCounts[asset.kind]++;
 
   return <section className="mx-auto max-w-6xl space-y-4">
     <Link href="/folders" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-700 dark:text-brand-300"><ArrowLeft className="size-4" />All project folders</Link>
     <header className={`${panel} flex flex-wrap items-start justify-between gap-3`}><div className="min-w-0"><p className="eyebrow">Project folder</p><h1 className="mt-1 break-words text-2xl font-semibold sm:text-4xl">{folder.name}</h1></div><div className="flex gap-2">
       <button type="button" className="studio-secondary min-h-11" onClick={() => setModal("rename")}><Pencil className="size-4" />Rename<span className="sr-only"> folder</span></button>
-      <button type="button" className="studio-secondary min-h-11 text-red-700 dark:text-red-300" onClick={() => setModal("delete")}><Trash2 className="size-4" />Delete<span className="sr-only"> folder</span></button>
+      <button type="button" className="studio-secondary min-h-11 text-red-700 dark:text-red-300" onClick={() => setModal("delete")}><Trash2 className="size-4" />Delete<span className="sr-only"> project</span></button>
     </div></header>
     <nav aria-label="Project workspace" className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-surface p-1.5 dark:border-slate-800 sm:flex sm:flex-wrap">
-      {tabs.map(item => <Link key={item.id} href={item.id === "videos" ? folderPath : `${folderPath}?tab=${item.id}`} aria-current={targetTab === item.id ? "page" : undefined} className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 py-2 text-center text-sm font-medium hover:bg-slate-100 aria-[current=page]:bg-brand-100 aria-[current=page]:text-brand-800 dark:hover:bg-white/10 dark:aria-[current=page]:bg-brand-400/15 dark:aria-[current=page]:text-brand-200">{item.label}</Link>)}
+      {tabs.map(item => <Link key={item.id} href={item.id === "videos" ? folderPath : `${folderPath}?tab=${item.id}`} aria-current={targetTab === item.id ? "page" : undefined} className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 py-2 text-center text-sm font-medium hover:bg-slate-100 aria-[current=page]:bg-brand-100 aria-[current=page]:text-brand-800 dark:hover:bg-white/10 dark:aria-[current=page]:bg-brand-400/15 dark:aria-[current=page]:text-brand-200">{item.label}{assets && item.id !== "videos" && item.id !== "assets" ? ` (${assetCounts[item.id]})` : ""}</Link>)}
     </nav>
     {targetTab === "videos" ? <FolderVideos folder={folder} videos={videos} hasStyle={assets?.some(asset => asset.kind === "style" && asset.is_default)} /> :
       status ? <div className={panel}><p role="alert" className={muted}>{status}</p><button type="button" className="studio-secondary mt-3" onClick={() => void refresh()}>Retry</button></div> :
-        !assets ? <p role="status" className={muted}>Loading project assets…</p> : targetTab === "assets"
+        !assets ? <StudioLoading title="Loading project assets…" /> : targetTab === "assets"
           ? <ProjectAssetOverview folder={folder} assets={assets} merge={merge} refresh={refresh} openTab={kind => router.push(`${folderPath}?tab=${kind}`)} />
           : <ProjectAssetCollection key={targetTab} folder={folder} kind={targetTab} assets={assets} merge={merge} refresh={refresh} />}
     {modal === "rename" && <RenameFolder folder={folder} close={() => setModal(undefined)} />}
-    {modal === "delete" && <DeleteFolder folder={folder} assetCount={assets?.length} close={() => setModal(undefined)} />}
+    {modal === "delete" && <DeleteFolder folder={folder} videoCount={videos.length} hiddenCount={videos.filter(video => video.is_hidden).length} assetCount={assets?.length} close={() => setModal(undefined)} />}
   </section>;
 }
 
@@ -192,38 +194,45 @@ function RenameFolder({ folder, close }: { folder: VideoFolder; close: () => voi
   return <StudioDialog title="Rename project folder" close={close} busy={busy}><form className="space-y-3" onSubmit={submit}><label className="block space-y-1 text-sm font-medium">Folder name<input className={field} value={name} maxLength={120} required onChange={e => setName(e.target.value)} /></label>{error && <p role="alert" className="text-sm text-red-700">{error}</p>}<div className="flex justify-end gap-2"><button type="button" className="studio-secondary" disabled={busy} onClick={close}>Cancel</button><button type="submit" className="studio-primary" disabled={busy || !name.trim() || name.trim() === folder.name}>{busy ? "Saving…" : "Save name"}</button></div></form></StudioDialog>;
 }
 
-function DeleteFolder({ folder, close, assetCount }: { folder: VideoFolder; close: () => void; assetCount?: number }) {
-  const { folders, projects, saveFolder, removeFolder } = useProjects();
+function DeleteFolder({ folder, close, videoCount, hiddenCount, assetCount }: {
+  folder: VideoFolder; close: () => void; videoCount: number; hiddenCount: number; assetCount?: number;
+}) {
+  const { removeFolder } = useProjects();
   const router = useRouter();
-  const [destination, setDestination] = useState("");
-  const [name, setName] = useState("");
-  const [askMove, setAskMove] = useState(false);
-  const [askRemoval, setAskRemoval] = useState(false);
-  const [consent, setConsent] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const videoCount = projects.filter(row => row.folder_id === folder.id).length;
-  const move = !!videoCount || askMove;
-  const hasAssets = !!assetCount || askRemoval;
+  const confirmed = confirmation === folder.name;
   async function submit(e: FormEvent) {
-    e.preventDefault(); if (pending || (move && !destination) || (hasAssets && !consent)) return;
+    e.preventDefault();
+    if (pending || !confirmed) return;
     setPending(true); setError("");
     try {
-      let target = destination;
-      if (move && destination === "new") { const saved = await saveFolder({ name: name.trim(), context: "" }); target = saved.id; setDestination(target); }
-      await removeFolder(folder.id, move ? target : undefined, consent); router.replace("/folders"); close();
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === "FOLDER_NOT_EMPTY") setAskMove(true);
-      if (err instanceof ApiRequestError && err.code === "FOLDER_HAS_ASSETS") setAskRemoval(true);
-      setError(errText(err));
-    } finally { setPending(false); }
+      await removeFolder(folder.id, confirmation);
+      router.replace("/folders");
+      close();
+    } catch (err) { setError(errText(err)); }
+    finally { setPending(false); }
   }
-  return <StudioDialog title={`Delete ${folder.name}?`} close={close} busy={pending}><form onSubmit={submit} className="space-y-4">
-    <p className={muted}>The folder and its context will be removed. Videos, including hidden ones, must be moved first. Their scenes and media stay intact.</p>
-    {move && <label className="block text-sm font-medium">Move {videoCount || "all"} {videoCount === 1 ? "video" : "videos"} to<select className={field} value={destination} onChange={e => setDestination(e.target.value)} required disabled={pending}><option value="">Choose a folder</option>{folders.filter(row => row.id !== folder.id).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}<option value="new">Create a new folder…</option></select></label>}
-    {destination === "new" && <label className="block text-sm font-medium">Destination folder name<input className={field} value={name} maxLength={120} onChange={e => setName(e.target.value)} required disabled={pending} /></label>}
-    {hasAssets && <div className="space-y-2 rounded-xl border border-red-200 p-3 dark:border-red-400/30"><p className={muted}><LibraryBig className="mr-1 inline size-4" />Folder assets are not moved with videos. Export them or copy them to another project before deleting if you want to keep them.</p><label className="flex items-start gap-2 text-sm font-medium"><input type="checkbox" className="mt-1" checked={consent} onChange={e => setConsent(e.target.checked)} disabled={pending} />Permanently delete this project’s {assetCount || "library"} assets. Existing video copies are kept.</label></div>}
+  return <StudioDialog title="Delete project and all contents?" close={close} busy={pending}><form onSubmit={submit} className="space-y-4">
+    <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-400/30 dark:bg-red-950/40 dark:text-red-100">
+      <p className="font-semibold">This cannot be undone.</p>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>All {videoCount} {videoCount === 1 ? "video" : "videos"}{hiddenCount > 0 ? ` (${hiddenCount} hidden)` : ""}, including their scenes and generated media</li>
+        <li>{assetCount === undefined ? "All library assets" : `All ${assetCount} library ${assetCount === 1 ? "asset" : "assets"}`}</li>
+        <li>Project context and AI Editor chats</li>
+      </ul>
+    </div>
+    <p className={muted}>Assets you’ve already copied to other projects and your credit history are kept.</p>
+    <label className="block space-y-1 text-sm font-medium">
+      <span className="block break-words">Type <strong>{folder.name}</strong> to confirm</span>
+      <input className={field} value={confirmation} onChange={e => setConfirmation(e.target.value)} maxLength={120} autoComplete="off" spellCheck={false} required disabled={pending} />
+    </label>
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-    <div className="flex flex-wrap justify-end gap-2"><button type="button" className="studio-secondary" disabled={pending} onClick={close}>Cancel</button><button type="submit" className={destructive} disabled={pending || (move && (!destination || (destination === "new" && !name.trim()))) || (hasAssets && !consent)}>{pending ? "Deleting…" : move ? "Move videos and delete folder" : "Delete folder"}</button></div>
+    {pending && <StudioLoading title="Deleting project and its contents…" detail="Keep this page open until you return to your project folders." />}
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className="studio-secondary" disabled={pending} onClick={close}>Cancel</button>
+      <button type="submit" className={destructive} disabled={pending || !confirmed}>{pending ? "Deleting…" : "Delete project and all contents"}</button>
+    </div>
   </form></StudioDialog>;
 }

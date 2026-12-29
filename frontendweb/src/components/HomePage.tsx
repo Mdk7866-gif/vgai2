@@ -101,9 +101,9 @@ export default function Home() {
       </section>
 
       <section aria-label="Product update" className="rounded-2xl border border-brand-100 bg-brand-50/70 px-5 py-4 dark:border-brand-400/20 dark:bg-brand-400/10">
-        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 27.12.2026v6</p>
+        <p className="text-sm font-semibold text-slate-900 dark:text-white">Update 29.12.2026v7</p>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-          Group videos by channel or client in Project Folders. Reuse object and location contact sheets alongside your characters and style, then open a scene’s References to copy its prompt and images. Reopening manual tools with unchanged inputs no longer charges again.
+          Each project now has its own Asset Library. See asset counts in the tabs, copy assets between projects without linking them, and export the library as a ZIP for external AI tools.
         </p>
       </section>
 
