@@ -42,7 +42,7 @@ class SceneUpdate(BaseModel):
     scene_text: str
     scene_image_prompt: str | None = None
     scene_animation_prompt: str | None = None
-    involved_character_ids: list[str] = []
+    involved_character_ids: list[str] | None = None
 
 
 class InsertSceneRequest(BaseModel):

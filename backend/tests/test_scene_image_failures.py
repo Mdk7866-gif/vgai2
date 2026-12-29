@@ -33,7 +33,7 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
         ):
             await route._generate_image_bytes("Paint a room", [REFERENCE], "1008x1792", "fixture", "low")
         self.assertEqual(raised.exception.status_code, 502)
-        self.assertIn("Could not load a character reference", raised.exception.detail)
+        self.assertIn("Could not load a scene reference", raised.exception.detail)
         edit.assert_not_awaited()
 
     async def test_provider_auth_error_refunds_render_without_touching_previous_image(self):
@@ -73,6 +73,29 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
                     mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", price)
                     self.assertEqual(generate.await_args.args[-2:], (model, quality))
 
+    async def test_scene_passes_character_object_and_location_images_to_openai_edit(self):
+        mocks = self.route_mocks()
+        mocks["scene_character_sheets"].return_value = [{"id": "cast", "snapshot_name": "Mara", "snapshot_description": "Green coat", "snapshot_character_sheet_url": REFERENCE}]
+        mocks["scene_visual_sheets"].return_value = [
+            {"kind": "object", "name": "Brass Key", "description": "Old key", "image_urls": ["key.png"]},
+            {"kind": "location", "name": "Front Gate", "description": "Blue arch", "image_urls": ["gate.webp"]},
+        ]
+        payloads = [("mara.jpg", b"cast", "image/jpeg"), ("key.png", b"prop", "image/png"), ("gate.webp", b"place", "image/webp")]
+        fetch = AsyncMock(side_effect=payloads)
+        edit = AsyncMock(return_value=SimpleNamespace(data=[SimpleNamespace(b64_json="aW1hZ2U=")]))
+        generate = AsyncMock()
+        mocks["_finish_generation"].return_value = {"id": "scene", "project_id": "project", "scene_number": 1, "scene_text": "Scene",
+                                                    "image_status": "completed", "animation_status": "pending",
+                                                    "created_at": "2026-12-29T00:00:00Z", "updated_at": "2026-12-29T00:00:00Z"}
+        with patch.multiple(route, **mocks, _download_reference=fetch, openai_client=Mock(images=Mock(edit=edit, generate=generate))):
+            response = await self.run_route()
+        self.assertEqual([call.args for call in fetch.await_args_list], [(REFERENCE, 0), ("key.png", 1), ("gate.webp", 2)])
+        self.assertEqual(edit.await_args.kwargs["image"], payloads)
+        for label in ("Character Mara (reference images: 1)", "object Brass Key (reference images: 2)", "location Front Gate (reference images: 3)"):
+            self.assertIn(label, edit.await_args.kwargs["prompt"])
+        generate.assert_not_awaited()
+        self.assertEqual(response.scene.involved_characters[0].name, "Mara")
+
     async def test_stale_render_deletes_only_its_own_upload_and_is_not_refunded(self):
         mocks = self.route_mocks()
         mocks["_finish_generation"].return_value = None
@@ -93,7 +116,7 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
                 "generated_image_url": PREVIOUS, "scene_image_prompt": "Paint a room",
             }),
             _get_owned_project=Mock(return_value={"id": "project", "name": "Fixture", "image_model_id": "base"}),
-            scene_visual_sheets=Mock(return_value=[]),
+            scene_character_sheets=Mock(return_value=[]), scene_visual_sheets=Mock(return_value=[]),
             supabase=Mock(**{"table.return_value.select.return_value.eq.return_value.execute.return_value.data": []}),
             reserve_project_credits=Mock(return_value=90), refund_project_credits=Mock(),
             _start_generation=Mock(return_value="token"), _finish_generation=Mock(),

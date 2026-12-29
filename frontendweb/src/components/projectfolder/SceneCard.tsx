@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import Image from "next/image";
 import {
   Check,
@@ -14,8 +13,6 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  Users,
-  X,
   XCircle,
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
@@ -128,9 +125,6 @@ export const SceneCard = ({
   const [syncAnimationConfirmOpen, setSyncAnimationConfirmOpen] = useState(false);
   const [syncingAnimation, setSyncingAnimation] = useState(false);
 
-  const [charPopoverOpen, setCharPopoverOpen] = useState(false);
-  const charButtonRef = useRef<HTMLButtonElement | null>(null);
-  const [charPopoverPos, setCharPopoverPos] = useState({ top: 0, left: 0 });
 
   const [imageZoomOpen, setImageZoomOpen] = useState(false);
   const [videoPopupOpen, setVideoPopupOpen] = useState(false);
@@ -142,7 +136,6 @@ export const SceneCard = ({
     scene_text?: string;
     scene_image_prompt?: string;
     scene_animation_prompt?: string;
-    involved_character_ids?: string[];
   }): Promise<Scene | null> => {
     setSavingField(true);
     setError(null);
@@ -154,8 +147,6 @@ export const SceneCard = ({
           scene_text: (overrides.scene_text ?? text).trim() || scene.scene_text,
           scene_image_prompt: (overrides.scene_image_prompt ?? imagePrompt).trim() || null,
           scene_animation_prompt: (overrides.scene_animation_prompt ?? animationPrompt).trim() || null,
-          involved_character_ids:
-            overrides.involved_character_ids ?? scene.involved_characters.map((c) => c.id),
         }),
       });
       const data: Scene = await res.json();
@@ -203,19 +194,6 @@ export const SceneCard = ({
   const handleAnimationPromptBlur = () => {
     if (animationPrompt.trim() !== (scene.scene_animation_prompt ?? ""))
       persist({ scene_animation_prompt: animationPrompt });
-  };
-
-  const toggleCharacter = (id: string) => {
-    const current = new Set(scene.involved_characters.map((c) => c.id));
-    if (current.has(id)) current.delete(id);
-    else current.add(id);
-    persist({ involved_character_ids: Array.from(current) });
-  };
-
-  const openCharPopover = () => {
-    const rect = charButtonRef.current?.getBoundingClientRect();
-    if (rect) setCharPopoverPos({ top: rect.bottom + 6, left: rect.left });
-    setCharPopoverOpen((v) => !v);
   };
 
   const handleDownload = async (key: string, url: string, filename: string) => {
@@ -569,16 +547,7 @@ export const SceneCard = ({
           <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-brand-50 dark:bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-100 dark:border-brand-500/30 tabular-nums">
             Scene #{scene.scene_number}
           </span>
-          <button
-            ref={charButtonRef}
-            onClick={openCharPopover}
-            aria-label="Add or remove involved characters"
-            title="Add or remove involved characters"
-            className="w-6 h-6 flex items-center justify-center rounded-full bg-slate-100 dark:bg-slate-700/70 text-slate-500 dark:text-slate-300 hover:bg-brand-100 dark:hover:bg-brand-500/20 hover:text-brand-600 dark:hover:text-brand-400 transition-all cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-          <SceneReferences scene={scene} characters={projectCharacters} prompt={imagePrompt} references={references} onChange={onReferenceChange} />
+
         </div>
         <span className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
           {savingField && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -588,28 +557,10 @@ export const SceneCard = ({
 
       <div className="p-4 flex flex-col gap-3">
         <div className={`min-w-0 grid grid-cols-1 gap-3 ${is916 ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,520px)]" : "xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)]"}`}>
-          {/* Left: characters + scene text + tabbed prompt editor + insert/delete controls */}
+          {/* Left: references + scene text + tabbed prompt editor + insert/delete controls */}
           <div className="flex flex-col gap-3 min-w-0">
-            {scene.involved_characters.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <Users className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
-                {scene.involved_characters.map((c) => (
-                  <span
-                    key={c.id}
-                    className="flex max-w-full items-center gap-1 break-words pl-2 pr-1 py-0.5 rounded-full text-[11px] font-medium bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-300 border border-brand-100 dark:border-brand-500/30"
-                  >
-                    {c.name}
-                    <button
-                      onClick={() => toggleCharacter(c.id)}
-                      aria-label={`Remove ${c.name} from this scene`}
-                      className="p-0.5 rounded-full hover:bg-brand-200/60 dark:hover:bg-brand-500/30 cursor-pointer"
-                    >
-                      <X className="w-2.5 h-2.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+            <SceneReferences scene={scene} characters={projectCharacters} prompt={imagePrompt} references={references} onChange={onReferenceChange}
+              onCharacters={rows => onUpdated({ ...scene, involved_characters: rows })} />
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -1027,59 +978,6 @@ export const SceneCard = ({
         confirmText="Delete"
       />
 
-      {charPopoverOpen &&
-        createPortal(
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setCharPopoverOpen(false)} />
-            <div
-              className="fixed z-50 w-64 max-h-80 overflow-y-auto rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl p-2"
-              style={{ top: charPopoverPos.top, left: charPopoverPos.left }}
-            >
-              <p className="px-2 py-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wide">
-                Involved Characters
-              </p>
-              {projectCharacters.length === 0 ? (
-                <p className="px-2 py-2 text-[12.5px] text-slate-400 dark:text-slate-500">
-                  Import characters into this project first.
-                </p>
-              ) : (
-                projectCharacters.map((c) => {
-                  const involved = scene.involved_characters.some((ic) => ic.id === c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => toggleCharacter(c.id)}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700/60 text-left cursor-pointer"
-                    >
-                      <span
-                        className={`w-4 h-4 flex-shrink-0 rounded flex items-center justify-center border ${
-                          involved
-                            ? "bg-brand-600 border-brand-600 text-white"
-                            : "border-slate-300 dark:border-slate-600"
-                        }`}
-                      >
-                        {involved && <Check className="w-3 h-3" />}
-                      </span>
-                      <span className="relative w-6 h-6 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700 flex-shrink-0">
-                        <Image
-                          src={c.snapshot_character_sheet_url}
-                          alt={c.snapshot_name}
-                          fill
-                          unoptimized
-                          className="object-cover"
-                        />
-                      </span>
-                      <span className="text-[13px] text-slate-700 dark:text-slate-200 truncate">
-                        {c.snapshot_name}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </>,
-          document.body
-        )}
     </div>
   );
 };

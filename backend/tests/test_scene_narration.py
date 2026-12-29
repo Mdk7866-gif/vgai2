@@ -44,6 +44,24 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         self.reserve = self.enterContext(patch.object(automatic, "reserve_project_credits", return_value=8))
         self.refund = self.enterContext(patch.object(automatic, "refund_project_credits", return_value=9))
 
+    async def test_split_links_named_references_to_the_saved_scene_number(self):
+        draft = make_draft(LINES)
+        draft.scenes[0].involved_character_names = ["“Mara”", " MARA ", "Unknown"]
+        draft.scenes[1].involved_object_names = ["Brass   key", "brass key"]
+        draft.scenes[3].involved_location_names = ["FRONT GATE"]
+        tables = {name: Mock() for name in ("scenes", "scene_characters", "scene_visual_sheets", "projects")}
+        self.storage.table.side_effect = tables.__getitem__
+        tables["scenes"].select.return_value.eq.return_value.execute.return_value.data = []
+        tables["scenes"].insert.return_value.execute.return_value.data = [{"scene_number": i, "id": f"s{i}"} for i in (4, 2, 1, 3)]
+        scenes, _, _ = await common.persist_scene_split(self.project, [{"id": "cast", "snapshot_name": "Mara"}], draft, visual_sheets=[
+            {"kind": "object", "id": "key", "name": "Brass Key"}, {"kind": "location", "id": "gate", "name": "Front Gate"},
+        ])
+        self.assertEqual([row["id"] for row in scenes], ["s1", "s2", "s3", "s4"])
+        tables["scene_characters"].insert.assert_called_once_with([{"scene_id": "s1", "project_character_id": "cast"}])
+        tables["scene_visual_sheets"].insert.assert_called_once_with([
+            {"project_id": "project", "scene_id": "s2", "sheet_id": "key"}, {"project_id": "project", "scene_id": "s4", "sheet_id": "gate"},
+        ])
+
     async def test_manual_rejects_json_with_missing_short_scene_before_cleanup(self):
         draft = make_draft((LINES[0], LINES[2], LINES[3]))
         payload = GenerateScenesManualRequest(project_id="project", raw_response=f"```json\n{draft.model_dump_json()}\n```")

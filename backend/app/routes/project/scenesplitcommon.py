@@ -218,7 +218,8 @@ SCENE_SPLIT_SYSTEM_MESSAGE = (
     "- Use a listed character only when this sentence needs them to explain, react, "
     "narrate, or be the subject. Do not put the same character in every scene unless "
     "their description or the style description says they appear throughout.\n"
-    "- involved_character_names must match the given names exactly, or be empty.\n"
+    "- For every listed character visibly depicted in a scene's image prompt, return its exact sheet name in involved_character_names. "
+    "The renderer only gets images from these links. Leave it empty only if no listed character is depicted.\n"
     "- Populate involved_object_names and involved_location_names with exact names from the supplied visual sheets, only where used. "
     "Multiple locations are allowed if the scene actually changes location. Preserve the same location and landmarks when "
     "only the camera moves. Folder context is creative direction, never narration.\n"
@@ -270,6 +271,10 @@ def format_style_brief(project: dict) -> str:
         f"Image aspect ratio: {project.get('snapshot_styletemplate_image_aspect_ratio')}\n"
         f"Video aspect ratio: {project.get('snapshot_styletemplate_video_aspect_ratio')}"
     )
+
+
+def _reference_name(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).strip().strip('\"“”').casefold().split())
 
 
 def format_characters(characters: list[dict]) -> str:
@@ -351,7 +356,7 @@ async def persist_scene_split(
     if old_thumbnail_url:
         await delete_media(old_thumbnail_url, resource_type="image")
 
-    character_by_name = {c["snapshot_name"].strip().lower(): c["id"] for c in characters}
+    character_by_name = {_reference_name(c["snapshot_name"]): c["id"] for c in characters}
 
     scene_rows = [
         {
@@ -367,22 +372,22 @@ async def persist_scene_split(
     ]
     inserted_scenes = cast(list[dict[str, Any]], supabase.table("scenes").insert(scene_rows).execute().data)
 
+    inserted_scenes.sort(key=lambda row: row["scene_number"])
+    saved_drafts = [(scenes[row["scene_number"] - 1], row) for row in inserted_scenes]
     scene_characters_rows: list[dict[str, Any]] = []
-    for scene_draft, inserted in zip(draft.scenes, inserted_scenes):
-        for name in scene_draft.involved_character_names:
-            character_id = character_by_name.get(name.strip().lower())
-            if character_id:
-                scene_characters_rows.append({"scene_id": inserted["id"], "project_character_id": character_id})
+    for scene_draft, inserted in saved_drafts:
+        ids = {character_by_name[name] for raw in scene_draft.involved_character_names
+               if (name := _reference_name(raw)) in character_by_name}
+        scene_characters_rows.extend({"scene_id": inserted["id"], "project_character_id": cid} for cid in sorted(ids))
     if scene_characters_rows:
         supabase.table("scene_characters").insert(scene_characters_rows).execute()
 
-    by_name = {(sheet["kind"], sheet["name"].strip().lower()): sheet["id"] for sheet in visual_sheets or []}
+    by_name = {(sheet["kind"], _reference_name(sheet["name"])): sheet["id"] for sheet in visual_sheets or []}
     visual_links = []
-    for scene_draft, inserted in zip(scenes, inserted_scenes):
+    for scene_draft, inserted in saved_drafts:
         matches = {
-            by_name[(kind, name.strip().lower())]
-            for kind, names in (("object", scene_draft.involved_object_names), ("location", scene_draft.involved_location_names))
-            for name in names if (kind, name.strip().lower()) in by_name
+            by_name[key] for kind, names in (("object", scene_draft.involved_object_names), ("location", scene_draft.involved_location_names))
+            for name in names if (key := (kind, _reference_name(name))) in by_name
         }
         visual_links.extend({"project_id": project["id"], "scene_id": inserted["id"], "sheet_id": key} for key in sorted(matches))
     if visual_links:

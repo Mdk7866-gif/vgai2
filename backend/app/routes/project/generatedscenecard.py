@@ -89,6 +89,15 @@ def _attach_involved_characters(scenes: list[dict]) -> list[dict]:
     return scenes
 
 
+def _validate_character_ids(project_id: str, character_ids: list[str]) -> list[str]:
+    ids = list(dict.fromkeys(character_ids))
+    if ids:
+        rows = supabase.table("project_characters").select("id").eq("project_id", project_id).in_("id", ids).execute().data
+        if {row["id"] for row in rows} != set(ids):
+            raise HTTPException(422, "Choose characters from this video.")
+    return ids
+
+
 def _sync_involved_characters(scene_id: str, character_ids: list[str]) -> None:
     supabase.table("scene_characters").delete().eq("scene_id", scene_id).execute()
     if character_ids:
@@ -108,6 +117,7 @@ async def list_scenes(project_id: str, current_user: SupabaseUser = Depends(get_
 async def create_scene(payload: SceneCreate, current_user: SupabaseUser = Depends(get_current_user)):
     """Manually adds a blank/custom scene card. No AI call, no credit cost."""
     _get_owned_project(payload.project_id, current_user.id)
+    character_ids = _validate_character_ids(payload.project_id, payload.involved_character_ids)
 
     existing = (
         supabase.table("scenes")
@@ -133,7 +143,7 @@ async def create_scene(payload: SceneCreate, current_user: SupabaseUser = Depend
         .execute()
         .data[0]
     )
-    _sync_involved_characters(inserted["id"], payload.involved_character_ids)
+    _sync_involved_characters(inserted["id"], character_ids)
     return _attach_involved_characters([inserted])[0]
 
 
@@ -188,7 +198,8 @@ async def update_scene(
 ):
     """Edits a scene's text/prompts/involved characters. No AI call, no credit
     cost. Reordering (scene_number) is out of scope for now."""
-    _get_owned_scene(scene_id, current_user.id)
+    scene = _get_owned_scene(scene_id, current_user.id)
+    character_ids = None if payload.involved_character_ids is None else _validate_character_ids(scene["project_id"], payload.involved_character_ids)
     updated = (
         supabase.table("scenes")
         .update(
@@ -202,7 +213,8 @@ async def update_scene(
         .execute()
         .data[0]
     )
-    _sync_involved_characters(scene_id, payload.involved_character_ids)
+    if character_ids is not None:
+        _sync_involved_characters(scene_id, character_ids)
     return _attach_involved_characters([updated])[0]
 
 

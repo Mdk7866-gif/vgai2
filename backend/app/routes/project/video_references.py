@@ -23,11 +23,25 @@ def scene_visual_sheets(project_id: str, scene_id: str) -> list[dict]:
     return [r["video_visual_sheets"] for r in cast(list[dict], rows) if r["video_visual_sheets"]]
 
 
-def visual_prompt(prompt: str, character_urls: list[str], sheets: list[dict]) -> tuple[str, list[str]]:
-    if not sheets:
+def scene_character_sheets(project_id: str, scene_id: str) -> list[dict]:
+    links = cast(list[dict], supabase.table("scene_characters").select("project_character_id").eq("scene_id", scene_id).execute().data)
+    if not links:
+        return []
+    return cast(list[dict], supabase.table("project_characters").select("id,snapshot_name,snapshot_description,snapshot_character_sheet_url")
+                .eq("project_id", project_id).in_("id", [link["project_character_id"] for link in links]).order("id").execute().data)
+
+
+def visual_prompt(prompt: str, character_urls: list[str], sheets: list[dict], *, characters: list[dict] | None = None) -> tuple[str, list[str]]:
+    if not sheets and not characters:
         return prompt, character_urls
     lines: list[str] = []
     urls = list(character_urls)
+    for character in characters or []:
+        url = character["snapshot_character_sheet_url"]
+        if url:
+            urls.append(url)
+        slot = str(len(urls)) if url else "none"
+        lines.append(f"Character {character['snapshot_name']} (reference images: {slot}): {character['snapshot_description']}")
     for sheet in sheets:
         images = sheet["image_urls"]
         slots = ", ".join(str(i) for i in range(len(urls) + 1, len(urls) + len(images) + 1))
@@ -85,6 +99,24 @@ def edit_video_reference(project_id: UUID, sheet_id: UUID, payload: SheetText, u
     if not result:
         raise HTTPException(404, "Reference not found in this video")
     return result[0]
+
+
+@router.put("/scenes/{scene_id}/characters/{character_id}", status_code=204)
+def add_scene_character(scene_id: UUID, character_id: UUID, user: User = Depends(get_current_user)):
+    scene = _get_owned_scene(str(scene_id), user.id)
+    rows = (supabase.table("project_characters").select("id").eq("project_id", scene["project_id"])
+            .eq("id", str(character_id)).execute().data)
+    if not rows:
+        raise HTTPException(404, "Character not found in this video.")
+    supabase.table("scene_characters").upsert({"scene_id": str(scene_id), "project_character_id": str(character_id)},
+                                               ignore_duplicates=True).execute()
+
+
+@router.delete("/scenes/{scene_id}/characters/{character_id}", status_code=204)
+def remove_scene_character(scene_id: UUID, character_id: UUID, user: User = Depends(get_current_user)):
+    _get_owned_scene(str(scene_id), user.id)
+    (supabase.table("scene_characters").delete().eq("scene_id", str(scene_id))
+     .eq("project_character_id", str(character_id)).execute())
 
 
 @router.put("/scenes/{scene_id}/{sheet_id}", status_code=204)

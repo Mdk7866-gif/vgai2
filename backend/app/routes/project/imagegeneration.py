@@ -17,7 +17,7 @@ from app.openai_client import OPENAI_IMAGE_BASE_MODEL, OPENAI_IMAGE_PRO_MODEL, o
 from app.routes.project.generatedscenecard import _finish_generation, _get_owned_scene, _start_generation
 from app.routes.project.manual_access import unlock
 from app.routes.project.projectcrud import _get_owned_project
-from app.routes.project.video_references import scene_visual_sheets, visual_prompt
+from app.routes.project.video_references import scene_character_sheets, scene_visual_sheets, visual_prompt
 from app.schemas.scene import (
     GenerateImagesManualRequest,
     GenerateImagesManualResponse,
@@ -73,7 +73,7 @@ async def _download_reference(url: str, index: int) -> tuple[str, bytes, str]:
     if not extension:
         raise HTTPException(
             status_code=502,
-            detail="A character reference is not a PNG, JPEG or WebP image. Replace that character sheet before retrying.",
+            detail="A scene reference is not a PNG, JPEG or WebP image. Check the images in this scene’s References before retrying.",
         )
     return f"ref_{index}.{extension}", response.content, mime
 
@@ -111,7 +111,7 @@ async def _generate_image_bytes(
         logger.warning("Image reference download failed: %s (status=%s)", type(exc).__name__, status)
         raise HTTPException(
             status_code=502,
-            detail="Could not load a character reference image. Try again, or check the character sheet if this keeps happening.",
+            detail="Could not load a scene reference image. Try again, or check the images in this scene’s References.",
         ) from exc
 
     try:
@@ -178,29 +178,10 @@ async def generate_scene_image(
 
     model, quality, cost = _model_quality_and_cost(project["image_model_id"])
 
-    links = (
-        supabase.table("scene_characters")
-        .select("project_character_id")
-        .eq("scene_id", scene["id"])
-        .execute()
-        .data
-    )
-    reference_urls: list[str] = []
-    involved: list[InvolvedCharacterRef] = []
-    if links:
-        character_ids = [link["project_character_id"] for link in links]
-        characters = (
-            supabase.table("project_characters")
-            .select("id, snapshot_name, snapshot_character_sheet_url")
-            .in_("id", character_ids)
-            .execute()
-            .data
-        )
-        reference_urls = [c["snapshot_character_sheet_url"] for c in characters]
-        involved = [InvolvedCharacterRef(id=c["id"], name=c["snapshot_name"]) for c in characters]
-
-    prompt, reference_urls = visual_prompt(scene["scene_image_prompt"], reference_urls,
-                                           scene_visual_sheets(project["id"], scene["id"]))
+    characters = scene_character_sheets(project["id"], scene["id"])
+    involved = [InvolvedCharacterRef(id=c["id"], name=c["snapshot_name"]) for c in characters]
+    prompt, reference_urls = visual_prompt(scene["scene_image_prompt"], [], scene_visual_sheets(project["id"], scene["id"]),
+                                           characters=characters)
     size = _image_size_for(project.get("snapshot_styletemplate_image_aspect_ratio"))
     previous_image_url = scene.get("generated_image_url")
 

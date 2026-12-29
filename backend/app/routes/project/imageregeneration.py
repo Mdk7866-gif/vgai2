@@ -23,7 +23,7 @@ from app.routes.project.imagegeneration import (
 from app.openai_client import OPENAI_TEXT_MODEL, OPENAI_TEXT_REASONING_EFFORT
 from app.routes.project.projectcrud import _get_owned_project
 from app.routes.project.scenesplitcommon import format_style_brief
-from app.routes.project.video_references import scene_visual_sheets, visual_prompt
+from app.routes.project.video_references import scene_character_sheets, scene_visual_sheets, visual_prompt
 from app.schemas.scene import GenerateSceneImageRequest, GenerateSceneImageResponse, Scene
 from app.supabase import supabase
 
@@ -95,23 +95,6 @@ def _rewrite_llm() -> ChatOpenAI:
         api_key=settings.CHATGPT_PAID_API_KEY,
         reasoning_effort=OPENAI_TEXT_REASONING_EFFORT,
     )
-
-
-def _reference_urls_for_scene(scene_id: str) -> list[str]:
-    links = (
-        supabase.table("scene_characters").select("project_character_id").eq("scene_id", scene_id).execute().data
-    )
-    if not links:
-        return []
-    character_ids = [link["project_character_id"] for link in links]
-    characters = (
-        supabase.table("project_characters")
-        .select("snapshot_character_sheet_url")
-        .in_("id", character_ids)
-        .execute()
-        .data
-    )
-    return [c["snapshot_character_sheet_url"] for c in characters]
 
 
 async def draft_synced_animation(project: dict, scene: dict) -> str:
@@ -214,6 +197,10 @@ async def regenerate_scene_image(
     if scene["image_status"] == "generating":
         raise HTTPException(status_code=409, detail="An image generation is already in progress for this scene.")
 
+    characters = scene_character_sheets(project["id"], scene["id"])
+    sheets = scene_visual_sheets(project["id"], scene["id"])
+    reference_names = [f"character {row['snapshot_name']}" for row in characters] + [f"{row['kind']} {row['name']}" for row in sheets]
+
     # Step 1: rewrite both prompts.
     new_balance = reserve_project_credits(
         current_user.id,
@@ -226,6 +213,7 @@ async def regenerate_scene_image(
 
     human = (
         f"{format_style_brief(project)}\n\n"
+        f"Keep identities and designs of these linked references: {', '.join(reference_names) or 'none'}.\n"
         f"Current image prompt (disliked): {scene['scene_image_prompt']}\n"
         f"Current animation prompt: {scene.get('scene_animation_prompt') or '(none set)'}\n"
         f"Scene narration text: {scene['scene_text']}"
@@ -257,8 +245,7 @@ async def regenerate_scene_image(
     # Step 2: generate the image from the rewritten prompt -- same
     # reserve/refund/generation-token/cleanup shape as generate_scene_image.
     image_model, quality, image_cost = _model_quality_and_cost(project["image_model_id"])
-    new_image_prompt, reference_urls = visual_prompt(new_image_prompt, _reference_urls_for_scene(scene["id"]),
-                                                    scene_visual_sheets(project["id"], scene["id"]))
+    new_image_prompt, reference_urls = visual_prompt(new_image_prompt, [], sheets, characters=characters)
     size = _image_size_for(project.get("snapshot_styletemplate_image_aspect_ratio"))
     previous_image_url = scene.get("generated_image_url")
 

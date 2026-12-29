@@ -188,8 +188,8 @@ Respond with ONLY raw JSON (no markdown, no code fences, no prose outside the JS
       "scene_image_prompt": "a prompt for generating this scene's specific visual — subject, action, setting, framing — WITHOUT restating the overall art style",
       "scene_animation_prompt": "a prompt for animating this scene's image — camera movement, motion — also WITHOUT restating the art style",
       "involved_character_names": ["exact character name(s) from the list below appearing in this scene, empty array if none"],
-      "involved_object_names": [],
-      "involved_location_names": []
+      "involved_object_names": ["exact object sheet name if pictured, empty array if none"],
+      "involved_location_names": ["exact location sheet name if pictured, empty array if none"]
     }
   ],
   "metadata": {
@@ -212,7 +212,7 @@ Rules:
 - Never break inside a sentence. A sentence ends at a period, exclamation mark, or question mark. A short sentence may join the next complete sentence. A long sentence stays whole even when it passes the density target.
 - Scene density is a target for how often to start a new scene, not permission to cut a sentence. The density band is the default pace. If the style description names its own opening length and a later length, use those soft targets instead. Keep about the first 10 to 15 scenes near the shorter range it names, then move toward the longer range it names. A long sentence still stays whole.
 - Never add narration from the style description. An outro or call to action appears in scene_text only if it is already in Full script.
-- Use a listed character only when this sentence needs them to explain, react, narrate, or be the subject. Do not put the same character in every scene unless their description or the style description says they appear throughout. involved_character_names must match the given names exactly, or be an empty array.
+- Use a listed character only when this sentence needs them to explain, react, narrate, or be the subject. Do not put the same character in every scene unless their description or the style description says they appear throughout. List the exact sheet name in involved_character_names whenever a supplied character is visibly depicted in the image prompt, or leave it empty if none are depicted. These names link the actual reference images for image generation.
 - If a character description is a roster of several named people, those labels are the only identities on that sheet. Use the exact label in the prompt to choose the right person and their listed look. Do not swap outfits, merge two people, or invent another name. Do not tell the image to print that name unless this scene_text or the style description requires that visible writing.
 - If the script names people who are not in the character list, choose one age, face, hair, and outfit the first time they appear and repeat that same description in every later scene about them. Do not add those names to involved_character_names.
 - Give each scene one main subject. Use exact object and location names from the reference list only for sheets relevant to that scene; use empty arrays when none apply. Include more than one location only if the scene actually changes location. Keep characters in the same place during continuous action even when the camera angle changes.
