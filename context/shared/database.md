@@ -13,6 +13,8 @@
 
 Run pending [010](../../../vgai2admin/migration/010_video_folders.sql) then [011](../../../vgai2admin/migration/011_visual_sheets.sql) during a coordinated customer app update. Existing `projects` IDs remain the video workspace IDs consumed by both apps. `folder_id` becomes mandatory, so stop old customer writes during the migration and do not reopen them until both updated customer services are ready. 011 preserves library IDs while suffixing later duplicates. Neither migration deletes Cloudinary files or resets customer data. The admin's read-only project lookup can continue using `projects` IDs.
 
+Project libraries require [012](../../../vgai2admin/migration/012_folder_asset_libraries.sql) after 011. Pause customer and admin writes, verify the target schema and back up, then run 012 from the Supabase SQL Editor. Roll out the folder-scoped customer services and the admin legacy-image guard before resuming writes. The one-time backfill puts personal assets and older chats in **My Existing Assets** (suffixing conflicts), copies prior folder selections and text overrides into those projects, and keeps explicitly linked chats with their folders when valid. The migration retains legacy rows/URLs and does not rewrite videos, scenes, credit records, or Cloudinary files. Verify folder/default counts, representative videos, and chat history before reopening writes.
+
 ## When a change crosses the boundary
 
 1. Identify writers, readers and data owners. See [access](access.md), [catalogs](catalogs.md), [media](media.md) and [ledger](ledger.md) as relevant. Read the other repository's AGENTS before modifying it. Don't expand a purely local edit unnecessarily.

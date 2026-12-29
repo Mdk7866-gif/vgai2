@@ -27,14 +27,7 @@ from app.credits import refund_misc_credits, reserve_misc_credits
 from app.openai_client import OPENAI_IMAGE_BASE_MODEL, openai_client
 from app.routes import library_chats as legacy
 from app.routes.characters.generatecharacter import SHEET_IMAGE_SIZE
-from app.routes.project.folders import (
-    FolderBundle,
-    apply_bundle,
-    apply_folder_overrides,
-    folder_library,
-    folder_visual_sheets,
-    owned_folder,
-)
+from app.routes.project import folder_assets as project_assets
 from app.routes.styletemplates.crud import (
     GENERATE_DEMO_IMAGE_CREDIT_COST,
     cleanup_removed_demos,
@@ -72,8 +65,8 @@ class Attachment(legacy.Revision, legacy.StartChat):
     kind: WorkspaceKind
 
 
-class FolderAttachment(legacy.Revision):
-    folder_id: UUID
+class StartWorkspace(Empty):
+    folder_id: UUID | None = None
 
 
 class WorkspaceMessage(legacy.SendEdit):
@@ -161,7 +154,7 @@ def _state(chat: dict) -> dict:
 def _public(chat: dict) -> dict:
     state = _state(chat)
     return {key: chat[key] for key in ("id", "title", "updated_at", "revision", "messages")} | {
-        "busy": legacy._busy(chat), "references": state["references"], "folder_id": state.get("folder_id"),
+        "busy": legacy._busy(chat), "references": state["references"], "folder_id": chat.get("folder_id"),
         "assets": [
             {"id": asset["id"], "kind": asset["kind"], "draft": asset["draft"],
              "can_apply": bool(asset["source_id"]),
@@ -211,6 +204,9 @@ async def _mutate(user_id: str, chat_id: UUID, revision: int, *, events: int = 0
     chat = legacy._claim(user_id, "workspace", str(chat_id), revision, events=events)
     mutation = Mutation(chat)
     try:
+        if chat.get("folder_id"):
+            folder = project_assets.owned_folder(chat["folder_id"], user_id)
+            mutation.state["folder_context"] = f"{folder['name']}\n\n{folder['context']}"
         yield mutation
     except (Exception, asyncio.CancelledError) as exc:
         try:
@@ -256,19 +252,27 @@ def _media_in(url: str, folder: str) -> bool:
 
 
 @router.get("")
-async def list_workspaces(page: int = Query(default=0, ge=0, le=1000), user: SupabaseUser = Depends(get_current_user)):
+async def list_workspaces(page: int = Query(default=0, ge=0, le=1000), folder_id: UUID | None = None,
+                          user: SupabaseUser = Depends(get_current_user)):
     size = legacy.PAGE_SIZE
-    rows = (
-        supabase.table("library_ai_chats").select("id,title,updated_at,kind").eq("user_id", user.id)
-        .order("updated_at", desc=True).order("id", desc=True).range(page * size, (page + 1) * size).execute().data
-    )
+    query = supabase.table("library_ai_chats").select("id,title,updated_at,kind").eq("user_id", user.id)
+    if folder_id:
+        project_assets.owned_folder(str(folder_id), user.id)
+        query = query.eq("folder_id", str(folder_id))
+    else:
+        query = query.is_("folder_id", "null")
+    rows = query.order("updated_at", desc=True).order("id", desc=True).range(page * size, (page + 1) * size).execute().data
     return {"items": rows[:size], "has_more": len(rows) > size}
 
 
 @router.post("")
-async def create_workspace(payload: Empty, user: SupabaseUser = Depends(get_current_user)):
+async def create_workspace(payload: StartWorkspace, user: SupabaseUser = Depends(get_current_user)):
+    scope: dict = {}
+    if payload.folder_id:
+        folder = project_assets.owned_folder(str(payload.folder_id), user.id)
+        scope = {"folder_id": folder["id"]}
     row = supabase.table("library_ai_chats").insert({
-        "id": str(uuid4()), "user_id": user.id, "kind": "workspace", "title": DEFAULT_TITLE,
+        "id": str(uuid4()), "user_id": user.id, "kind": "workspace", "title": DEFAULT_TITLE, **scope,
         "draft": {"assets": [], "references": []},
     }).execute().data[0]
     return _public(cast(dict, row))
@@ -324,7 +328,16 @@ async def delete_workspace(chat_id: UUID, user: SupabaseUser = Depends(get_curre
 async def attach_asset(chat_id: UUID, payload: Attachment, user: SupabaseUser = Depends(get_current_user)):
     async with _mutate(user.id, chat_id, payload.revision) as mutation:
         kind = payload.kind
-        if kind in VISUAL_KINDS:
+        if mutation.chat.get("folder_id"):
+            if payload.source != "library" or not payload.identifier:
+                raise HTTPException(422, "Choose a saved asset from this project folder.")
+            try:
+                identifier = str(UUID(payload.identifier))
+            except ValueError as exc:
+                raise HTTPException(422, "Invalid asset ID.") from exc
+            row = project_assets.asset_row(mutation.chat["folder_id"], user.id, identifier, kind)
+            await _attach_row(mutation, kind, project_assets.as_library_row(row), user.id, "library")
+        elif kind in VISUAL_KINDS:
             if payload.source != "library" or not payload.identifier:
                 raise HTTPException(422, "Choose a saved object or location sheet.")
             try:
@@ -342,48 +355,32 @@ async def attach_asset(chat_id: UUID, payload: Attachment, user: SupabaseUser = 
         return mutation.finish()
 
 
-@router.post("/{chat_id}/folder")
-async def attach_folder(chat_id: UUID, payload: FolderAttachment, user: SupabaseUser = Depends(get_current_user)):
-    folder = owned_folder(str(payload.folder_id), user.id)
-    characters, styles = folder_library(folder, user.id)
-    sheets = folder_visual_sheets(folder["id"], user.id)
-    async with _mutate(user.id, chat_id, payload.revision) as mutation:
-        if mutation.state["assets"] or mutation.chat["messages"]:
-            raise HTTPException(409, "Start a fresh AI Editor workspace for this folder.")
-        mutation.state["folder_id"] = folder["id"]
-        mutation.state["folder_context"] = folder["context"]
-        for kind, rows in (("character", characters), ("style", styles[:1]), ("visual", sheets)):
-            for original, row in zip(rows, apply_folder_overrides(folder, rows)):
-                await _attach_row(mutation, row["kind"] if kind == "visual" else kind, row, user.id, "library")
-                mutation.state["assets"][-1]["source_content"] = _source_content(row["kind"] if kind == "visual" else kind, original)
-        return mutation.finish()
-
-
 async def _attach_row(mutation: Mutation, kind: WorkspaceKind, row: dict, owner: str, source_type: str) -> None:
     _require_slot(mutation.state, kind)
     source = row if source_type == "library" else None
     if source and any(asset["kind"] == kind and asset["source_id"] == source["id"] for asset in mutation.state["assets"]):
         raise HTTPException(status_code=422, detail="This library item is already attached.")
     start = len(mutation.new_urls)
+    scoped = bool(mutation.chat.get("folder_id"))
     if kind == "style":
         draft = legacy._style_draft(row)
         if source_type != "file":
             folder = f"{owner}/{legacy.LIBRARIES[kind]}" if source else legacy.CATALOGS[kind]
             for url in demo_gallery(row)[:4]:
-                if _media_in(url, folder):
+                if (scoped and legacy._trusted_media(url)) or _media_in(url, folder):
                     mutation.new_urls.append(await legacy._copy(url, mutation.folder))
         draft["demo_image_urls"] = mutation.new_urls[start:]
     elif kind == "character":
         url = row["character_sheet_url"]
         folder = f"{owner}/{legacy.LIBRARIES[kind]}" if source else legacy.CATALOGS[kind]
-        if not _media_in(url, folder):
+        if not url or not ((scoped and legacy._trusted_media(url)) or _media_in(url, folder)):
             raise HTTPException(status_code=422, detail="This sheet is not stored with that item. Upload it as a file instead.")
         copied = await legacy._copy(url, mutation.folder)
         mutation.new_urls.append(copied)
         draft = {"name": row["name"], "description": row["description"], "character_sheet_url": copied, "preview_stale": False}
     else:
         for url in row["image_urls"]:
-            if not _media_in(url, f"{owner}/visual_sheets"):
+            if not ((scoped and legacy._trusted_media(url)) or _media_in(url, f"{owner}/visual_sheets")):
                 raise HTTPException(422, "This sheet has an image outside your library.")
             mutation.new_urls.append(await legacy._copy(url, mutation.folder))
         draft = {"name": row["name"], "description": row["description"], "image_urls": mutation.new_urls[start:], "preview_stale": False}
@@ -731,7 +728,7 @@ async def send_message(chat_id: UUID, payload: WorkspaceMessage, user: SupabaseU
         changed = {group["id"] for group in changes}
         targets = [asset for asset in mutation.state["assets"]
                    if asset["id"] in changed and asset["draft"].get("preview_stale")]
-        if payload.auto_render and targets and not mutation.state.get("folder_id"):
+        if payload.auto_render and targets:
             balance = await _render_updates(mutation, targets, images)
         measured = _measured_counts(mutation.state)
         messages = [*mutation.chat["messages"], {"role": "user", "content": instruction}, {
@@ -902,32 +899,62 @@ def _original_conflict() -> HTTPException:
     })
 
 
+async def _save_project_draft(mutation: Mutation, asset: dict, payload: WorkspaceSave, owner: str) -> dict:
+    chat, folder, kind = mutation.chat, mutation.chat["folder_id"], asset["kind"]
+    source = None
+    if payload.mode == "apply":
+        if not asset["source_id"]:
+            raise HTTPException(422, "Save this draft as a new project asset.")
+        try:
+            source = project_assets.as_library_row(project_assets.asset_row(folder, owner, asset["source_id"], kind))
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise _original_conflict() from exc
+            raise
+        if asset.get("source_content") != _source_content(kind, source):
+            raise _original_conflict()
+    balance = None
+    if kind == "character" and payload.render_if_stale and (
+        asset["draft"].get("preview_stale") or not asset["draft"].get("character_sheet_url")
+    ):
+        balance = await _render_updates(mutation, [asset], _image_index(mutation.state, mutation.folder))
+    try:
+        fields = project_assets.content(kind, asset["draft"])
+    except ValueError as exc:
+        raise HTTPException(422, "Add the required asset text and check the description and prompt limits.") from exc
+    media = await _save_fields(mutation, asset, source, project_assets.storage(owner, folder))
+    urls = ([media["character_sheet_url"]] if kind == "character" else
+            demo_gallery(media) if kind == "style" else media["image_urls"])
+    if not source:
+        fields["name"] = project_assets.available_name(folder, owner, kind, fields["name"])
+    if not source or urls != source["image_urls"]:
+        fields.update(image_urls=urls, image_hashes=[])
+    renewed = legacy._chat_write(owner, "workspace", chat["id"], {"busy_until": legacy._lease_expiration()})
+    if not renewed.eq("revision", chat["revision"]).execute().data:
+        raise HTTPException(409, "The workspace changed before the draft could be saved.")
+    saved = project_assets.write_asset(folder, owner, kind, fields, source)
+    mutation.new_urls.clear()
+    mutation.cost = 0
+    asset.update(source_id=saved["id"], source_updated_at=saved["updated_at"],
+                 source_content=_source_content(kind, project_assets.as_library_row(saved)), baseline=asset["draft"],
+                 baseline_reference_ids=asset["reference_ids"])
+    try:
+        result = mutation.finish()
+    except Exception as exc:
+        logger.exception("Project asset saved before workspace finalization failed")
+        raise HTTPException(502, "The asset was saved, but the chat could not refresh. Check the project library before retrying.") from exc
+    if source:
+        await project_assets.cleanup_images(owner, folder, list(set(source["image_urls"]) - set(urls)))
+    return {"chat": result, "item": project_assets.pack(saved)} | ({"credits_remaining": balance} if balance is not None else {})
+
+
 @router.post("/{chat_id}/assets/{asset_id}/save")
 async def save_asset(chat_id: UUID, asset_id: UUID, payload: WorkspaceSave, user: SupabaseUser = Depends(get_current_user)):
     async with _mutate(user.id, chat_id, payload.revision) as mutation:
         asset = _find(mutation.state["assets"], asset_id, "Asset")
         kind: WorkspaceKind = asset["kind"]
-        if payload.mode == "apply" and mutation.state.get("folder_id"):
-            if not asset["source_id"]:
-                raise HTTPException(422, "Save this new sheet to your library, then select it in folder settings.")
-            folder_id = UUID(mutation.state["folder_id"])
-            folder = owned_folder(str(folder_id), user.id)
-            draft = asset["draft"]
-            sheet = {"id": asset["source_id"], "name": draft["name"], "description": draft["description"]}
-            bundle: dict = {"format": "vgai2-folder-context", "version": 1, "context": folder["context"]}
-            if kind == "style":
-                bundle["style"] = {**sheet, **{key: draft.get(key) for key in legacy.STYLE_FIELDS}}
-            else:
-                bundle[{"character": "characters", "object": "objects", "location": "locations"}[kind]] = [sheet]
-            try:
-                validated = FolderBundle.model_validate(bundle)
-            except ValidationError as exc:
-                raise HTTPException(422, "This draft does not meet the folder's text limits.") from exc
-            apply_bundle(folder_id, validated, user)
-            asset["draft"]["preview_stale"] = False  # Folder imports retain the current reference images.
-            asset["baseline"] = asset["draft"]
-            asset["baseline_reference_ids"] = asset["reference_ids"]
-            return {"chat": mutation.finish()}
+        if mutation.chat.get("folder_id"):
+            return await _save_project_draft(mutation, asset, payload, user.id)
         visual = kind in ("object", "location")
         table = "visual_sheets" if visual else legacy.LIBRARIES[cast(legacy.Kind, kind)]
         source: dict | None = None

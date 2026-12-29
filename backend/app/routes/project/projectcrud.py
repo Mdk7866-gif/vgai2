@@ -1,8 +1,10 @@
+from typing import cast
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
-from app.routes.project.folders import apply_folder_overrides, folder_library, folder_visual_sheets, owned_folder
+from app.routes.project.folder_assets import as_library_row, asset_row, asset_rows, owned_folder
 from app.cloudinary import copy_image_from_url, delete_media, delete_project_media, upload_image
 from app.schemas.character import MAX_CHARACTER_DESCRIPTION_WORDS, character_description_within_word_limit
 from app.schemas.project import (
@@ -62,34 +64,15 @@ def _owns_project_character_image(url: str | None, user_id: str, project_id: str
     Only ever delete an asset actually stored under this project's own
     folder.
     """
-    return bool(url) and f"/{user_id}/{project_id}/project_characters/" in url
-
-
-def _copy_character_sheet_for_project(character_sheet_url: str, user_id: str, project_id: str) -> str:
-    """Gives a newly-imported project_characters row its own copy of the
-    character-sheet image under this project's own project_characters/
-    folder, rather than reusing the library character's characters/ URL --
-    see _owns_project_character_image above. Falls back to the shared URL on
-    a Cloudinary failure (network blip, quota) so an import still succeeds
-    with a working image; that row is then indistinguishable from a pre-fix
-    row and _owns_project_character_image still guards it correctly.
-    """
-    try:
-        return copy_image_from_url(
-            character_sheet_url,
-            folder=f"{user_id}/{project_id}/project_characters",
-            public_id_prefix="character",
-        )
-    except HTTPException:
-        return character_sheet_url
+    return url is not None and f"/{user_id}/{project_id}/project_characters/" in url
 
 
 def _get_owned_project(project_id: str, user_id: str) -> dict:
     """Fetches a project and verifies it belongs to user_id, or raises 404."""
-    result = supabase.table("projects").select("*").eq("id", project_id).execute()
-    if not result.data or result.data[0]["user_id"] != user_id:
+    rows = supabase.table("projects").select("*").eq("id", project_id).eq("user_id", user_id).execute().data
+    if not rows:
         raise HTTPException(status_code=404, detail="Project not found")
-    return result.data[0]
+    return cast(dict, rows[0])
 
 
 # Credit reservation/refund used to live here as _check_project_balance /
@@ -116,10 +99,10 @@ async def create_project(
 ):
     """Create a video from an owned folder without linking its working copies to library media."""
     folder = owned_folder(str(payload.folder_id), current_user.id)
-    characters, styles = folder_library(folder, current_user.id)
-    characters = apply_folder_overrides(folder, characters)
-    styles = apply_folder_overrides(folder, styles)
-    visual_sheets = apply_folder_overrides(folder, folder_visual_sheets(folder["id"], current_user.id))
+    defaults = [as_library_row(row) for row in asset_rows(folder["id"], current_user.id, defaults=True)]
+    characters = [row for row in defaults if row["kind"] == "character" and row["character_sheet_url"]]
+    styles = [row for row in defaults if row["kind"] == "style"]
+    visual_sheets = [row for row in defaults if row["kind"] in ("object", "location")]
     new_project = {
         "user_id": current_user.id,
         "folder_id": folder["id"],
@@ -132,7 +115,7 @@ async def create_project(
         "animation_model_id": "base",
     }
     created = supabase.table("projects").insert(new_project).execute()
-    project_row = created.data[0]
+    project_row = cast(dict, created.data[0])
     project_id = project_row["id"]
 
     try:
@@ -151,7 +134,7 @@ async def create_project(
             supabase.table("project_characters").insert(rows_to_insert).execute()
         if visual_sheets:
             snapshots = [
-                {"project_id": project_id, "source_sheet_id": s["id"], "kind": s["kind"], "name": s["name"],
+                {"project_id": project_id, "folder_asset_id": s["id"], "kind": s["kind"], "name": s["name"],
                  "description": s["description"], "image_urls": [
                      copy_image_from_url(url, f"{current_user.id}/{project_id}/visual_sheets", s["kind"])
                      for url in s["image_urls"]
@@ -171,11 +154,10 @@ async def create_project(
 async def sync_folder_settings(project_id: str, current_user: SupabaseUser = Depends(get_current_user)):
     project = _get_owned_project(project_id, current_user.id)
     folder = owned_folder(project["folder_id"], current_user.id)
-    _, styles = folder_library(folder, current_user.id)
-    styles = apply_folder_overrides(folder, styles)
+    styles = asset_rows(folder["id"], current_user.id, kind="style", defaults=True)
     fields = {"folder_context": folder["context"]}
     if styles:
-        fields.update(_style_template_snapshot(styles[0]))
+        fields.update(_style_template_snapshot(as_library_row(styles[0])))
     return (supabase.table("projects").update(fields).eq("id", project_id)
             .eq("user_id", current_user.id).execute().data[0])
 
@@ -206,7 +188,7 @@ async def delete_project(project_id: str, current_user: SupabaseUser = Depends(g
     # Best-effort cleanup of every asset (and now-empty folder) this project owns
     # in Cloudinary, by prefix under <user_id>/<project_id>/. A row's
     # snapshot_character_sheet_url now normally lives under that project's own
-    # project_characters/ folder (see _copy_character_sheet_for_project) so this
+    # project_characters/ folder so this
     # correctly cleans it up too. A pre-fix row that still points at the shared
     # characters/ library asset falls outside this prefix and is left alone —
     # deleting it would break the original character (see
@@ -238,7 +220,7 @@ async def delete_projects_batch(
         .in_("id", project_ids)
         .execute()
     )
-    owned_ids = {row["id"] for row in owned.data}
+    owned_ids = {row["id"] for row in cast(list[dict], owned.data)}
     if len(owned_ids) != len(project_ids):
         raise HTTPException(status_code=404, detail="One or more projects were not found")
 
@@ -274,26 +256,23 @@ async def import_project_characters(
     payload: CharacterImportRequest,
     current_user: SupabaseUser = Depends(get_current_user),
 ):
-    _get_owned_project(project_id, current_user.id)
-
+    project = _get_owned_project(project_id, current_user.id)
+    characters = [as_library_row(asset_row(project["folder_id"], current_user.id, identifier, "character"))
+                  for identifier in dict.fromkeys(payload.character_ids)]
+    if any(not c["character_sheet_url"] for c in characters):
+        raise HTTPException(422, "Add an image to the character in this project's Asset Library first.")
     rows_to_insert = []
-    for character_id in payload.character_ids:
-        char_result = supabase.table("characters").select("*").eq("id", character_id).execute()
-        if not char_result.data or char_result.data[0]["user_id"] != current_user.id:
-            continue
-        c = char_result.data[0]
-        rows_to_insert.append(
-            {
-                "project_id": project_id,
-                "snapshot_name": c["name"],
-                "snapshot_description": c["description"],
-                "snapshot_character_sheet_url": _copy_character_sheet_for_project(
-                    c["character_sheet_url"], current_user.id, project_id
-                ),
-            }
-        )
-    if rows_to_insert:
-        supabase.table("project_characters").insert(rows_to_insert).execute()
+    try:
+        for c in characters:
+            url = copy_image_from_url(c["character_sheet_url"], f"{current_user.id}/{project_id}/project_characters", "character")
+            rows_to_insert.append({"project_id": project_id, "snapshot_name": c["name"],
+                                   "snapshot_description": c["description"], "snapshot_character_sheet_url": url})
+        if rows_to_insert:
+            supabase.table("project_characters").insert(rows_to_insert).execute()
+    except Exception:
+        for row in rows_to_insert:
+            await delete_media(row["snapshot_character_sheet_url"])
+        raise
 
     result = (
         supabase.table("project_characters")
@@ -338,7 +317,7 @@ async def update_project_character(
     )
     if not existing.data:
         raise HTTPException(status_code=404, detail="Imported character not found")
-    existing_row = existing.data[0]
+    existing_row = cast(dict, existing.data[0])
 
     if not character_description_within_word_limit(description):
         raise HTTPException(
@@ -386,7 +365,7 @@ async def remove_project_character(
     # Only cleans up an image this project uploaded itself (see
     # _owns_project_character_image) -- a never-edited snapshot still points
     # at the shared characters/ library asset, which must survive this delete.
-    snapshot_url = existing.data[0].get("snapshot_character_sheet_url")
+    snapshot_url = cast(dict, existing.data[0]).get("snapshot_character_sheet_url")
     if _owns_project_character_image(snapshot_url, current_user.id, project_id):
         await delete_media(snapshot_url, resource_type="image")
     return {"success": True}
@@ -398,15 +377,12 @@ async def import_style_template(
     payload: StyleTemplateImportRequest,
     current_user: SupabaseUser = Depends(get_current_user),
 ):
-    _get_owned_project(project_id, current_user.id)
-
-    style_result = supabase.table("style_templates").select("*").eq("id", payload.style_template_id).execute()
-    if not style_result.data or style_result.data[0]["user_id"] != current_user.id:
-        raise HTTPException(status_code=404, detail="Style template not found")
+    project = _get_owned_project(project_id, current_user.id)
+    template = as_library_row(asset_row(project["folder_id"], current_user.id, payload.style_template_id, "style"))
 
     updated = (
         supabase.table("projects")
-        .update(_style_template_snapshot(style_result.data[0]))
+        .update(_style_template_snapshot(template))
         .eq("id", project_id)
         .execute()
     )

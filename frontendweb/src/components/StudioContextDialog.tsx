@@ -19,7 +19,7 @@ export function StudioDialog({ title, close, busy = false, children }: { title: 
   </div>, document.body);
 }
 
-export default function StudioContextDialog({ title, text, images, close, children }: { title: string; text: string; images: { url: string; label: string }[]; close: () => void; children?: ReactNode }) {
+export default function StudioContextDialog({ title, text, images, close, children, libraryMode = false }: { title: string; text: string; images: { url: string; label: string }[]; close: () => void; children?: ReactNode; libraryMode?: boolean }) {
   const [notice, setNotice] = useState("");
   const [zipping, setZipping] = useState(false);
   async function downloadAll() {
@@ -51,12 +51,12 @@ export default function StudioContextDialog({ title, text, images, close, childr
   }
   return <StudioDialog title={title} close={close} busy={zipping}>
     {children}
-    <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">Copy the text into your AI tool, then drag, copy or download reference images separately.</p>
+    <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">{libraryMode ? "Copy the text into your AI tool, then copy the images you want it to use." : "Copy the text into your AI tool, then drag, copy or download reference images separately."}</p>
     <textarea readOnly aria-label="Context to copy" value={text} rows={8} className="w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700" />
     <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="studio-primary" onClick={() => void copy(() => navigator.clipboard.writeText(text), "Context copied.")}><Copy className="size-4" />Copy context</button>
-      {images.length > 0 && <button type="button" className="studio-secondary" disabled={zipping} onClick={() => void downloadAll()}><Download className="size-4" />{zipping ? "Preparing download…" : "Download context and images"}</button>}
+      {!libraryMode && images.length > 0 && <button type="button" className="studio-secondary" disabled={zipping} onClick={() => void downloadAll()}><Download className="size-4" />{zipping ? "Preparing download…" : "Download context and images"}</button>}
     </div>
-    {images.length > 0 && <ul className="mt-4 grid gap-3 sm:grid-cols-2">{images.map(({ url, label }, i) => <li key={`${label}-${i}`} className="min-w-0 space-y-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700"><a href={url} target="_blank" rel="noreferrer" className="relative block aspect-square overflow-hidden rounded-lg bg-slate-100 dark:bg-black/20"><Image src={url} alt={label} draggable fill unoptimized sizes="(max-width: 640px) 100vw, 300px" className="object-contain" /></a><p className="break-words text-sm font-medium">{label}</p><div className="flex flex-wrap gap-2"><button className="studio-secondary" type="button" onClick={() => void copy(() => copyImagesToClipboard([url]), "Image copied.")}><Copy className="size-4" />Copy image</button><button className="studio-secondary" type="button" onClick={() => void copy(() => downloadAsset(url, `${label.replace(/[^a-z0-9_-]/gi, "-")}.${getFileExtension(url, "png")}`), "Download started.")}><Download className="size-4" />Download</button></div></li>)}</ul>}
+    {images.length > 0 && <ul className="mt-4 grid gap-3 sm:grid-cols-2">{images.map(({ url, label }, i) => <li key={`${label}-${i}`} className="min-w-0 space-y-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700"><a href={url} target="_blank" rel="noreferrer" className="relative block aspect-square overflow-hidden rounded-lg bg-slate-100 dark:bg-black/20"><Image src={url} alt={label} draggable fill unoptimized sizes="(max-width: 640px) 100vw, 300px" className="object-contain" /></a><p className="break-words text-sm font-medium">{label}</p><div className="flex flex-wrap gap-2"><button className="studio-secondary" type="button" onClick={() => void copy(() => copyImagesToClipboard([url]), "Image copied.")}><Copy className="size-4" />Copy image</button>{!libraryMode && <button className="studio-secondary" type="button" onClick={() => void copy(() => downloadAsset(url, `${label.replace(/[^a-z0-9_-]/gi, "-")}.${getFileExtension(url, "png")}`), "Download started.")}><Download className="size-4" />Download</button>}</div></li>)}</ul>}
     <p className="mt-2 text-sm" role="status">{notice}</p>
   </StudioDialog>;
 }

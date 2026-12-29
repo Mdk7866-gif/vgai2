@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { X, Loader2, Check, Users, Trash2, Pencil } from "lucide-react";
 import { authFetch } from "@/lib/api";
+import { getFolderCharacters } from "@/lib/projectAssets";
 import type { Character } from "@/types/character";
 import type { ProjectCharacter } from "@/types/project";
 import EditCharacterCardPopUp, { CharacterFormValues } from "@/components/characters/EditCharacterCardPopUp";
@@ -13,6 +14,7 @@ interface ChooseCharacterPopUpProps {
   isOpen: boolean;
   onClose: () => void;
   projectId: string;
+  folderId: string;
   importedCharacters: ProjectCharacter[];
   onImported: (characters: ProjectCharacter[]) => void;
   onRemoved: (projectCharacterId: string) => void;
@@ -27,6 +29,7 @@ export const ChooseCharacterPopUp = ({
   isOpen,
   onClose,
   projectId,
+  folderId,
   importedCharacters,
   onImported,
   onRemoved,
@@ -46,8 +49,7 @@ export const ChooseCharacterPopUp = ({
     if (!isOpen) return;
     let cancelled = false;
     const startTimer = setTimeout(() => setLoading(true), 0);
-    authFetch("/characters/")
-      .then((res) => res.json())
+    getFolderCharacters(folderId)
       .then((data) => {
         if (!cancelled) setCharacters(data);
       })
@@ -61,7 +63,7 @@ export const ChooseCharacterPopUp = ({
       cancelled = true;
       clearTimeout(startTimer);
     };
-  }, [isOpen]);
+  }, [isOpen, folderId]);
 
   const importedNames = useMemo(
     () => new Set(importedCharacters.map((c) => c.snapshot_name.trim().toLowerCase())),

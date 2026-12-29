@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { Copy, Download, Loader2, Pencil, Share2, Star, Trash2 } from "lucide-react";
-import { downloadCharacterFile, shareCharacterFile, type PortableCharacter } from "@/lib/characterShare";
-import { authFetch } from "@/lib/api";
+import { Copy, Loader2, Pencil, Star, Trash2 } from "lucide-react";
+import LibraryZipActions, { libraryCardAction } from "@/components/LibraryZipActions";
+import { librarySheetContext, type BundleSheet } from "@/lib/libraryBundle";
 import type { Character } from "@/types/character";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import StudioContextDialog from "@/components/StudioContextDialog";
@@ -28,11 +28,8 @@ export const CharacterCard = ({
 }: CharacterCardProps) => {
   const [zoomOpen, setZoomOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const portable = async () => {
-    const res = await authFetch(`/characters/export/${character.id}`);
-    return await res.json() as PortableCharacter;
-  };
+  const sheet: BundleSheet = { kind: "character", name: character.name, description: character.description };
+  const images = [character.character_sheet_url];
 
   return (
     <div className="group bg-white dark:bg-surface border border-slate-200/80 dark:border-white/10 rounded-3xl overflow-hidden shadow-sm hover:border-brand-300 dark:hover:border-brand-400/40 hover:shadow-xl hover:shadow-brand-950/10 motion-safe:hover:-translate-y-1 transition-all duration-200">
@@ -73,15 +70,15 @@ export const CharacterCard = ({
         </button>
 
         <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-          <button type="button" aria-label={`Download ${character.name}`} title="Download character file" className="p-2 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-200 hover:text-emerald-600 shadow-sm cursor-pointer" onClick={(event) => { event.stopPropagation(); void portable().then((file) => downloadCharacterFile(file, character.name)).catch((err) => onShareError?.(err instanceof Error ? err.message : "Could not download this character.")); }}><Download className="w-3.5 h-3.5" /></button>
-          <button type="button" aria-label={`Share ${character.name}`} title="Share" disabled={sharing} className="p-2 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-200 hover:text-sky-600 shadow-sm cursor-pointer disabled:opacity-60" onClick={(event) => { event.stopPropagation(); setSharing(true); void portable().then((file) => shareCharacterFile(file, character.name)).catch((err) => onShareError?.(err instanceof Error ? err.message : "Could not share this character.")).finally(() => setSharing(false)); }}>{sharing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Share2 className="w-3.5 h-3.5" />}</button>
+          <LibraryZipActions sheet={sheet} images={images} onError={message => onShareError?.(message)} />
           <button
             onClick={(e) => {
               e.stopPropagation();
               onEdit(character);
             }}
             aria-label={`Edit ${character.name}`}
-            className="p-2 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-200 hover:text-brand-600 dark:hover:text-brand-400 shadow-sm hover:shadow transition-all cursor-pointer"
+            title="Edit sheet"
+            className={libraryCardAction}
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
@@ -91,7 +88,8 @@ export const CharacterCard = ({
               onDelete(character);
             }}
             aria-label={`Delete ${character.name}`}
-            className="p-2 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-200 hover:text-red-600 dark:hover:text-red-400 shadow-sm hover:shadow transition-all cursor-pointer"
+            title="Delete sheet"
+            className={`${libraryCardAction} hover:!text-red-600 dark:hover:!text-red-400`}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -113,7 +111,7 @@ export const CharacterCard = ({
           {character.description}
         </p>
         <button type="button" className="studio-secondary mt-3" onClick={() => setContextOpen(true)}><Copy className="size-4" />Copy context</button>
-        {contextOpen && <StudioContextDialog title={`Copy context · ${character.name}`} close={() => setContextOpen(false)} images={[{ url: character.character_sheet_url, label: character.name }]} text={`Update this vgAI2 character using the requested changes. Keep the name unless I ask to rename it. Keep the description to 500 words. Return only valid JSON with exactly these keys. The existing character image is kept when updating; don't add it to the JSON.\n\n${JSON.stringify({ kind: "vgai2-character", name: character.name, description: character.description }, null, 2)}`} />}
+        {contextOpen && <StudioContextDialog title={`Copy context · ${character.name}`} close={() => setContextOpen(false)} images={[{ url: character.character_sheet_url, label: character.name }]} libraryMode text={librarySheetContext(sheet, images.length)} />}
       </div>
     </div>
   );

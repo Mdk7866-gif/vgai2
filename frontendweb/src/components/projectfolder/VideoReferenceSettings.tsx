@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { StudioDialog } from "@/components/StudioContextDialog";
-import type { VisualSheet } from "@/components/VisualSheetLibrary";
+import type { VisualSheet } from "@/types/visualSheet";
+import { getFolderAssets } from "@/lib/projectAssets";
 import { authFetch } from "@/lib/api";
 import type { Project } from "@/types/project";
 
@@ -18,11 +19,11 @@ export default function VideoReferenceSettings({ project, sheets, close, onSheet
   const [syncConfirmed, setSyncConfirmed] = useState(false);
   useEffect(() => {
     let active = true;
-    Promise.all(["object", "location"].map(kind => authFetch(`/visual-sheets/${kind}`).then(r => r.json()))).then(rows => {
-      if (active) setLibrary(rows.flat());
-    }).catch(() => { if (active) setError("Could not load your Objects and Locations libraries."); });
+    getFolderAssets(project.folder_id).then(rows => {
+      if (active) setLibrary(rows.flatMap(row => row.kind === "object" || row.kind === "location" ? [{ ...row, kind: row.kind }] : []));
+    }).catch(() => { if (active) setError("Could not load this project’s object and location assets."); });
     return () => { active = false; };
-  }, []);
+  }, [project.folder_id]);
   async function action(task: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError("");
@@ -56,7 +57,7 @@ export default function VideoReferenceSettings({ project, sheets, close, onSheet
       <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); if (!selected) return; void action(async () => {
         const sheet: VisualSheet = await authFetch(`/video-references/${project.id}/import/${selected}`, { method: "POST" }).then(r => r.json());
         onSheet(sheet); setSelected("");
-      }); }}><select className={`${field} min-w-48 flex-1`} aria-label="Library sheet to copy" value={selected} onChange={e => setSelected(e.target.value)}><option value="">Choose from library</option>{library.map(sheet => <option key={sheet.id} value={sheet.id}>{sheet.name} · {sheet.kind}</option>)}</select><button className="studio-secondary" disabled={busy || !selected}>Copy into video</button></form>
+      }); }}><select className={`${field} min-w-48 flex-1`} aria-label="Library sheet to copy" value={selected} onChange={e => setSelected(e.target.value)}><option value="">Choose from this project</option>{library.map(sheet => <option key={sheet.id} value={sheet.id}>{sheet.name} · {sheet.kind}</option>)}</select><button className="studio-secondary" disabled={busy || !selected}>Copy into video</button></form>
     </div>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     {busy && <p role="status" className="text-sm">Saving…</p>}

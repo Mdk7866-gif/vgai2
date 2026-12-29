@@ -9,6 +9,7 @@ from supabase_auth.types import User
 from app.auth import get_current_user
 from app.cloudinary import copy_image_from_url, delete_media
 from app.routes.visual_sheets import SheetText
+from app.routes.project.folder_assets import asset_row
 from app.routes.project.generatedscenecard import _get_owned_scene
 from app.routes.project.projectcrud import _get_owned_project
 from app.supabase import supabase
@@ -51,16 +52,15 @@ def get_video_references(project_id: UUID, user: User = Depends(get_current_user
 @router.post("/{project_id}/import/{sheet_id}")
 async def import_video_reference(project_id: UUID, sheet_id: UUID, user: User = Depends(get_current_user)):
     project = _get_owned_project(str(project_id), user.id)
-    rows = (supabase.table("visual_sheets").select("*").eq("id", str(sheet_id)).eq("user_id", user.id).execute().data)
-    if not rows:
-        raise HTTPException(404, "Library reference not found")
-    sheet = cast(dict, rows[0])
+    sheet = asset_row(project["folder_id"], user.id, str(sheet_id))
+    if sheet["kind"] not in ("object", "location"):
+        raise HTTPException(422, "Choose an object or location from this project's Asset Library.")
     urls: list[str] = []
     try:
         for url in sheet["image_urls"]:
             urls.append(copy_image_from_url(url, f"{user.id}/{project['id']}/visual_sheets", sheet["kind"]))
         result = supabase.table("video_visual_sheets").insert({
-            "project_id": project["id"], "source_sheet_id": str(sheet_id), "kind": sheet["kind"],
+            "project_id": project["id"], "folder_asset_id": str(sheet_id), "kind": sheet["kind"],
             "name": sheet["name"], "description": sheet["description"], "image_urls": urls,
         }).execute().data
     except Exception as exc:

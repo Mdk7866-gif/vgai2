@@ -1217,6 +1217,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         isOpen={charactersPopupOpen}
         onClose={() => setCharactersPopupOpen(false)}
         projectId={project.id}
+        folderId={project.folder_id}
         importedCharacters={projectCharacters}
         onImported={(chars) => setProjectCharacters(chars)}
         onRemoved={(id) => setProjectCharacters((prev) => prev.filter((c) => c.id !== id))}

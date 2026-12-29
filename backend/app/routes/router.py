@@ -1,21 +1,15 @@
 from fastapi import APIRouter
 from app.routes import users
 from app.routes.accessrequests import crud as accessrequests_crud
-from app.routes.characters import crud as characters_crud
 from app.routes.contact import crud as contact_crud
-from app.routes.characters import defaults as characters_defaults
-from app.routes.characters import generatecharacter as characters_generate
-from app.routes import library_chat_workspace, library_chats, studio_help
-from app.routes.styletemplates import crud as styletemplates_crud
-from app.routes.styletemplates import defaults as styletemplates_defaults
-from app.routes.styletemplates import generatetemplate as styletemplates_generate
+from app.routes import library_chat_workspace, studio_help
 from app.routes.scriptgenerationtemplate import crud as scripttemplates_crud
 from app.routes.scriptgenerationtemplate import viralscripttopicresearch as scripttemplates_generate
 from app.routes.payments import crud as payments_crud
 from app.routes.payments import webhook as payments_webhook
 from app.routes.profile import usagehistory as profile_usagehistory
-from app.routes import visual_sheets
-from app.routes.project import folders, projectcrud, video_references
+from app.routes import library_imports
+from app.routes.project import folder_assets, folders, projectcrud, video_references
 from app.routes.project import paidscripttoscenesplitter
 from app.routes.project import freescripttoscenesplitter
 from app.routes.project import generatedscenecard
@@ -32,25 +26,11 @@ api_router.include_router(accessrequests_crud.router)
 # Unauthenticated by design — see its module docstring for why the one action
 # a blocked/signed-out user must still be able to take isn't behind auth.
 api_router.include_router(contact_crud.router)
-# defaults before crud: same literal-path-first discipline the styletemplates
-# routers below follow. crud.py has no dynamic /{character_id} route today so
-# /defaults can't be shadowed, but registering it first keeps that true if one
-# is ever added.
-api_router.include_router(characters_defaults.router)
-api_router.include_router(characters_crud.router)
-api_router.include_router(characters_generate.router)
-# All three share the /styletemplates prefix. defaults first: crud.py has no
-# dynamic /{id} route today so its literal /defaults paths can't be shadowed,
-# but registering literal-path routers ahead of CRUD matches the discipline
-# documented on the scripttemplates routers below and keeps it that way if a
-# /{styletemplate_id} GET is ever added.
-api_router.include_router(styletemplates_defaults.router)
-api_router.include_router(styletemplates_crud.router)
-api_router.include_router(styletemplates_generate.router)
-api_router.include_router(library_chats.router)
+# Customer visual asset CRUD is available only within project folders.
 api_router.include_router(library_chat_workspace.router)
 api_router.include_router(studio_help.router)
-api_router.include_router(visual_sheets.router)
+api_router.include_router(folder_assets.router)
+api_router.include_router(library_imports.router)
 api_router.include_router(scripttemplates_generate.router)
 api_router.include_router(scripttemplates_crud.router)
 api_router.include_router(payments_crud.router)

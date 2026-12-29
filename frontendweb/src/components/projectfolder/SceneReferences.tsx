@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Images } from "lucide-react";
 import StudioContextDialog from "@/components/StudioContextDialog";
-import type { VisualSheet } from "@/components/VisualSheetLibrary";
+import type { VisualSheet } from "@/types/visualSheet";
 import { authFetch } from "@/lib/api";
 import type { ProjectCharacter } from "@/types/project";
 import type { Scene } from "@/types/scene";

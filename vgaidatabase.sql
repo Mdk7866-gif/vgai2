@@ -980,3 +980,92 @@ revoke all on public.visual_sheets, public.starter_visual_sheets, public.folder_
   public.video_visual_sheets, public.scene_visual_sheets from public, anon, authenticated;
 grant select, insert, update, delete on public.visual_sheets, public.starter_visual_sheets,
   public.folder_visual_sheets, public.video_visual_sheets, public.scene_visual_sheets to service_role;
+
+-- Project-folder asset libraries, isolated from videos and legacy libraries.
+create table if not exists public.folder_assets (
+  id uuid primary key default gen_random_uuid(),
+  folder_id uuid not null,
+  user_id uuid not null,
+  kind text not null check (kind in ('character','style','object','location')),
+  name text not null check (length(btrim(name)) between 1 and 200),
+  description text not null,
+  data jsonb not null default '{}' check (jsonb_typeof(data) = 'object'),
+  image_urls text[] not null default '{}',
+  image_hashes text[] not null default '{}',
+  is_default boolean not null default false,
+  legacy_source_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (user_id, folder_id) references public.video_folders(user_id, id) on delete restrict,
+  check (cardinality(image_urls) <= case kind when 'character' then 1 when 'style' then 4 else 2 end),
+  check (cardinality(image_hashes) in (0, cardinality(image_urls)))
+);
+create unique index if not exists folder_assets_names on public.folder_assets(folder_id,kind,lower(btrim(name)));
+create unique index if not exists folder_assets_legacy_source on public.folder_assets(folder_id,kind,legacy_source_id) where legacy_source_id is not null;
+create unique index if not exists folder_assets_default_style on public.folder_assets(folder_id) where kind = 'style' and is_default;
+create index if not exists folder_assets_image_urls on public.folder_assets using gin(image_urls);
+create index if not exists folder_assets_owner on public.folder_assets(user_id,folder_id);
+alter table public.folder_assets enable row level security;
+revoke all on public.folder_assets from public, anon, authenticated;
+grant select, insert, update, delete on public.folder_assets to service_role;
+
+alter table public.video_folders add column if not exists legacy_asset_archive boolean not null default false;
+create unique index if not exists legacy_asset_archive_owner on public.video_folders(user_id) where legacy_asset_archive;
+alter table public.library_ai_chats add column if not exists folder_id uuid;
+create index if not exists library_ai_chats_folder_recent on public.library_ai_chats(user_id, folder_id, updated_at desc);
+alter table public.video_visual_sheets add column if not exists folder_asset_id uuid references public.folder_assets(id) on delete set null;
+
+create or replace function public.set_folder_asset_default(p_owner uuid, p_folder uuid, p_asset uuid, p_value boolean)
+returns public.folder_assets
+language plpgsql set search_path = '' as $$
+declare asset public.folder_assets;
+begin
+  perform 1 from public.video_folders where id = p_folder and user_id = p_owner for update;
+  if not found then return null; end if;
+  select * into asset from public.folder_assets where id = p_asset and folder_id = p_folder and user_id = p_owner for update;
+  if not found then return null; end if;
+  if asset.kind = 'style' and p_value then
+    update public.folder_assets set is_default = false
+    where folder_id = p_folder and user_id = p_owner and kind = 'style' and is_default and id <> p_asset;
+  end if;
+  update public.folder_assets set is_default = p_value where id = p_asset returning * into asset;
+  return asset;
+end;
+$$;
+revoke all on function public.set_folder_asset_default(uuid,uuid,uuid,boolean) from public, anon, authenticated;
+grant execute on function public.set_folder_asset_default(uuid,uuid,uuid,boolean) to service_role;
+
+create or replace function public.delete_project_folder(p_owner uuid, p_folder uuid, p_destination uuid, p_discard_assets boolean)
+returns text[]
+language plpgsql set search_path = '' as $$
+declare images text[];
+begin
+  -- Lock endpoints in one order so two cross-folder moves cannot deadlock.
+  perform 1 from public.video_folders where user_id = p_owner and id in (p_folder,p_destination) order by id for update;
+  if not exists (select 1 from public.video_folders where user_id = p_owner and id = p_folder) then
+    raise exception 'FOLDER_NOT_FOUND' using errcode='P0001';
+  end if;
+  if p_destination is not null then
+    if p_destination = p_folder or not exists (select 1 from public.video_folders where user_id = p_owner and id = p_destination) then
+      raise exception 'INVALID_DESTINATION' using errcode='P0001';
+    end if;
+    update public.projects set folder_id = p_destination where user_id = p_owner and folder_id = p_folder;
+  elsif exists (select 1 from public.projects where user_id = p_owner and folder_id = p_folder) then
+    raise exception 'FOLDER_NOT_EMPTY' using errcode='P0001';
+  end if;
+  if not p_discard_assets and exists (select 1 from public.folder_assets where user_id = p_owner and folder_id = p_folder) then
+    raise exception 'FOLDER_HAS_ASSETS' using errcode='P0001';
+  end if;
+  with removed as (delete from public.folder_assets where user_id = p_owner and folder_id = p_folder returning image_urls)
+  select coalesce(array_agg(url),'{}') into images from removed cross join lateral unnest(image_urls) as url;
+  delete from public.video_folders where user_id = p_owner and id = p_folder;
+  return images;
+end;
+$$;
+revoke all on function public.delete_project_folder(uuid,uuid,uuid,boolean) from public, anon, authenticated;
+grant execute on function public.delete_project_folder(uuid,uuid,uuid,boolean) to service_role;
+
+create table public.folder_asset_migration_log (version integer primary key);
+alter table public.folder_asset_migration_log enable row level security;
+revoke all on public.folder_asset_migration_log from public, anon, authenticated;
+insert into public.folder_asset_migration_log values (12);

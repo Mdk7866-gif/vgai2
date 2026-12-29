@@ -7,7 +7,8 @@ from fastapi import HTTPException
 from postgrest.exceptions import APIError
 
 from app.routes import visual_sheets
-from app.routes.project import folders, manual_access, video_references
+from app.routes.project import folders, manual_access, projectcrud, video_references
+from app.schemas.project import ProjectCreate
 
 
 class VideoReferenceContractTests(unittest.IsolatedAsyncioTestCase):
@@ -41,57 +42,51 @@ class VideoReferenceContractTests(unittest.IsolatedAsyncioTestCase):
                 manual_access.unlock("owner", "video", "llm", "changed input", 1)
             self.assertEqual(caught.exception.status_code, 402)
 
-    def test_bundle_cannot_update_unselected_sheet(self):
-        folder_id = uuid4()
-        with (
-            patch.object(folders, "owned_folder", return_value={"id": str(folder_id)}),
-            patch.object(folders, "folder_library", return_value=([], [])),
-            patch.object(folders, "folder_visual_sheets", return_value=[]),
-            patch.object(folders, "supabase") as db,
-            self.assertRaises(HTTPException) as caught,
-        ):
-            folders.apply_bundle(folder_id, folders.FolderBundle(
-                format="vgai2-folder-context", version=1, context="Updated",
-                objects=[folders.TextOverride(id=uuid4(), name="Bottle", description="Blue glass")],
-            ), SimpleNamespace(id=str(uuid4())))
-        self.assertEqual(caught.exception.status_code, 422)
-        db.table.assert_not_called()
+    async def test_video_import_checks_that_the_asset_belongs_to_the_parent_folder(self):
+        video, asset, folder = str(uuid4()), str(uuid4()), str(uuid4())
+        user = SimpleNamespace(id=str(uuid4()))
+        with (patch.object(video_references, "_get_owned_project", return_value={"id": video, "folder_id": folder}),
+              patch.object(video_references, "asset_row", side_effect=HTTPException(404, "Not in folder")) as read,
+              patch.object(video_references, "copy_image_from_url") as copy, self.assertRaises(HTTPException)):
+            await video_references.import_video_reference(video, asset, user)
+        read.assert_called_once_with(folder, user.id, asset)
+        copy.assert_not_called()
 
-    def test_delete_nonempty_folder_without_destination_preserves_videos(self):
+    async def test_delete_refuses_to_discard_videos_and_assets_without_confirmation(self):
         folder = uuid4()
         owner = SimpleNamespace(id=str(uuid4()))
-        with (
-            patch.object(folders, "owned_folder") as owned,
-            patch.object(folders, "supabase") as db,
-            self.assertRaises(HTTPException) as caught,
-        ):
-            db.table.return_value.delete.return_value.eq.return_value.eq.return_value.execute.side_effect = APIError({
-                "message": "Still referenced", "code": "23503",
-            })
-            folders.delete_folder(folder, user=owner)
-        self.assertEqual(caught.exception.status_code, 409)
-        self.assertEqual(caught.exception.detail["code"], "FOLDER_NOT_EMPTY")
-        owned.assert_called_once_with(str(folder), owner.id)
-        db.table.assert_called_once_with("video_folders")
+        with patch.object(folders, "supabase") as db, patch.object(folders, "cleanup_images") as cleanup:
+            for code in ("FOLDER_NOT_EMPTY", "FOLDER_HAS_ASSETS"):
+                db.rpc.return_value.execute.side_effect = APIError({"message": code, "code": "P0001"})
+                with self.assertRaises(HTTPException) as caught:
+                    await folders.delete_folder(folder, user=owner)
+                self.assertEqual(caught.exception.status_code, 409)
+                self.assertEqual(caught.exception.detail["code"], code)
+            cleanup.assert_not_called()
 
-    def test_folder_move_scopes_both_folders_and_updates_only_membership(self):
-        source, destination = uuid4(), uuid4()
+    async def test_folder_delete_passes_owner_destination_and_consent_to_atomic_rpc(self):
+        source, dest = uuid4(), uuid4()
         owner = SimpleNamespace(id=str(uuid4()))
-        with patch.object(folders, "owned_folder") as owned, patch.object(folders, "supabase") as db:
-            rejected = HTTPException(404, "Folder not found")
-            owned.side_effect = [{}, rejected]
-            with self.assertRaises(HTTPException):
-                folders.delete_folder(source, destination, user=owner)
-            db.table.assert_not_called()
-            owned.reset_mock(side_effect=True)
-            folders.delete_folder(source, destination, user=owner)
-        self.assertEqual([call.args for call in owned.call_args_list], [(str(source), owner.id), (str(destination), owner.id)])
-        table = db.table.return_value
-        self.assertEqual(table.update.call_args.args[0], {"folder_id": str(destination)})
-        table.update.return_value.eq.assert_called_once_with("folder_id", str(source))
-        table.update.return_value.eq.return_value.eq.assert_called_once_with("user_id", owner.id)
-        table.delete.return_value.eq.assert_called_once_with("id", str(source))
-        self.assertEqual([call.args[0] for call in db.table.call_args_list], ["projects", "video_folders"])
+        with patch.object(folders, "supabase") as db, patch.object(folders, "cleanup_images") as cleanup:
+            db.rpc.return_value.execute.return_value.data = ["image"]
+            await folders.delete_folder(source, dest, True, owner)
+        db.rpc.assert_called_once_with("delete_project_folder", {"p_owner": owner.id, "p_folder": str(source),
+                                       "p_destination": str(dest), "p_discard_assets": True})
+        cleanup.assert_awaited_once_with(owner.id, str(source), ["image"])
+
+    async def test_new_video_snapshots_defaults_to_video_owned_storage(self):
+        folder = uuid4()
+        owner = SimpleNamespace(id=str(uuid4()))
+        folder_asset = {"id": str(uuid4()), "kind": "location", "name": "Gate", "description": "Black metal",
+                        "image_urls": ["folder-image"], "data": {}}
+        with (patch.object(projectcrud, "owned_folder", return_value={"id": str(folder), "context": "Series"}),
+              patch.object(projectcrud, "asset_rows", return_value=[folder_asset]) as read,
+              patch.object(projectcrud, "supabase") as db, patch.object(projectcrud, "copy_image_from_url", return_value="video-image") as copy):
+            db.table.return_value.insert.return_value.execute.return_value.data = [{"id": "new-video"}]
+            await projectcrud.create_project(ProjectCreate(name="Video", folder_id=folder), owner)
+        read.assert_called_once_with(str(folder), owner.id, defaults=True)
+        copy.assert_called_once_with("folder-image", f"{owner.id}/new-video/visual_sheets", "location")
+        self.assertEqual(db.table.return_value.insert.call_args.args[0][0]["folder_asset_id"], folder_asset["id"])
 
     def test_multi_location_references_keep_distinct_views(self):
         prompt, urls = video_references.visual_prompt("Frame the gate", ["character"], [

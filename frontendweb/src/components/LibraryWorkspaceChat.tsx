@@ -11,11 +11,8 @@ import { useLibraryEditor, type LibraryAssetKind } from "@/context/LibraryEditor
 import { ApiRequestError, authFetch } from "@/lib/api";
 import { handleChatEnter } from "@/lib/chatComposer";
 import { IMAGE_BASE_CREDIT_COST as IMAGE_COST, LIBRARY_CHAT_TEXT_COST } from "@/lib/credits";
-import { parseStyleTemplateImport } from "@/lib/styleTemplateImport";
-import type { Character } from "@/types/character";
-import type { StyleTemplate } from "@/types/styletemplate";
+import { assetTabs, getFolderAssets, type ProjectAsset } from "@/lib/projectAssets";
 
-import type { VisualSheet } from "@/components/VisualSheetLibrary";
 
 type Summary = { id: string; title: string; updated_at: string; kind: string };
 type Change = { before: string | null; after: string | null };
@@ -23,8 +20,8 @@ type Message = { role: string; content: string; credits?: number; asset_changes?
 type Asset = { id: string; kind: LibraryAssetKind; draft: Record<string, string | string[] | boolean | null>; can_apply: boolean; dirty: boolean };
 type Reference = { id: string; name: string; url: string };
 type Chat = Summary & { revision: number; busy: boolean; folder_id?: string | null; messages: Message[]; assets: Asset[]; references: Reference[] };
-type Reply = { chat: Chat; credits_remaining?: number; item?: StyleTemplate | Character | VisualSheet };
-type Attachment = { kind: LibraryAssetKind; source: "library" | "starter" | "file"; identifier?: string; style?: object };
+type Reply = { chat: Chat; credits_remaining?: number; item?: ProjectAsset };
+type Attachment = { kind: LibraryAssetKind; source: "library"; identifier: string };
 type StagedImage = { id: string; file: File; url: string };
 const MODELS = {
   "gpt-6-luna": { name: "Luna", cost: LIBRARY_CHAT_TEXT_COST["gpt-6-luna"] },
@@ -32,7 +29,6 @@ const MODELS = {
   "gpt-6.3-astra": { name: "Astra", cost: LIBRARY_CHAT_TEXT_COST["gpt-6.3-astra"] },
 } as const;
 const MAX_AUTO_IMAGES = 4;
-const DRAG_TYPE = "application/x-vgai-library-item";
 const FIELD_LABEL: Record<string, string> = {
   description: "Description", image_prompt: "Image prompt", animation_prompt: "Animation prompt",
   image_aspect_ratio: "Aspect ratio", scene_density: "Scene density", best_for: "Best for",
@@ -68,9 +64,10 @@ function DraftPreview({ asset, zoom }: { asset: Asset; zoom: (url: string) => vo
   </div>;
 }
 
-export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?: string; requireAuth: () => boolean }) {
-  const { panel, setPanel, attachment, folderRequest, publishSaved } = useLibraryEditor();
-  const open = panel === "editor";
+export default function LibraryWorkspaceChat({ open, folderId, folderName, requireAuth }: { open: boolean; folderId: string; folderName: string; requireAuth: () => boolean }) {
+  const { setPanel, attachment, clearAttachment, publishSaved } = useLibraryEditor();
+  const [available, setAvailable] = useState<ProjectAsset[]>();
+  const [choice, setChoice] = useState("");
   const { balance, setBalance, refreshBalance } = useCreditBalance();
   const [chat, setChat] = useState<Chat | null>(null);
   const currentId = useRef("");
@@ -95,7 +92,6 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   const [renaming, setRenaming] = useState<Summary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const busy = useRef(false);
-  const seen = useRef(0);
   const scroll = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const locked = Boolean(pending || chat?.busy || syncNeeded);
@@ -105,11 +101,11 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   const saveNeedsCredits = !!activeAsset && needsSheet(activeAsset) && balance !== null && balance < IMAGE_COST;
 
   const loadHistory = useCallback(async (page = 0) => {
-    const data: { items: Summary[]; has_more: boolean } = await authFetch(`/library-workspaces?page=${page}`).then((res) => res.json());
+    const data: { items: Summary[]; has_more: boolean } = await authFetch(`/library-workspaces?folder_id=${folderId}&page=${page}`).then((res) => res.json());
     setHistory((prev) => page ? [...prev, ...data.items.filter((item) => !prev.some(({ id }) => id === item.id))] : data.items);
     setHistoryPage(page);
     setMoreHistory(data.has_more);
-  }, []);
+  }, [folderId]);
 
   useEffect(() => {
     const urls = objectUrls.current;
@@ -170,10 +166,10 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
 
   const ensure = useCallback(async () => {
     if (chat) return chat;
-    const created: Chat = await post("/library-workspaces", {});
+    const created: Chat = await post("/library-workspaces", { folder_id: folderId });
     currentId.current = created.id; setChat(created);
     return created;
-  }, [chat]);
+  }, [chat, folderId]);
 
   const attach = useCallback((item: Attachment) => {
     if (!requireAuth() || locked) return;
@@ -185,27 +181,13 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   }, [ensure, locked, perform, requireAuth]);
 
   useEffect(() => {
-    if (!attachment || seen.current === attachment.requestId || locked) return;
-    const timer = window.setTimeout(() => { seen.current = attachment.requestId; attach(attachment); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [attachment, attach, locked]);
-
-  const seenFolder = useRef(0);
-  useEffect(() => {
-    if (!folderRequest || seenFolder.current === folderRequest.serial || locked) return;
+    if (!open || !attachment || attachment.folderId !== folderId || locked) return;
     const timer = window.setTimeout(() => {
-      seenFolder.current = folderRequest.serial;
-      if (!requireAuth()) return;
-      void perform("Opening folder workspace…", async () => {
-        const created: Chat = await post("/library-workspaces", {});
-        currentId.current = created.id; setChat(created);
-        const next: Chat = await post(`/library-workspaces/${created.id}/folder`, { revision: created.revision, folder_id: folderRequest.id });
-        setChat(next); setActive(next.assets[0]?.id ?? ""); setConversation(false); setShowHistory(false);
-        setInstruction(""); setNotice("Folder context and reference sheets attached. Apply to folder updates text for future videos and leaves images unchanged.");
-      });
+      clearAttachment(attachment.requestId);
+      attach({ kind: attachment.kind, source: "library", identifier: attachment.identifier });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [folderRequest, locked, perform, requireAuth]);
+  }, [open, attachment, attach, clearAttachment, folderId, locked]);
 
   const stageImages = (files: File[]) => {
     if (!requireAuth() || locked) return;
@@ -233,22 +215,13 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
     const images = fromItems.length ? fromItems : Array.from(event.clipboardData.files).filter((item) => item.type.startsWith("image/"));
     if (images.length) { event.preventDefault(); stageImages(images); }
   };
-  const addFiles = async (files: File[]) => {
+  const addFiles = (files: File[]) => {
     if (!files.length || locked) return;
-    if (files.some((item) => item.type.startsWith("image/"))) { stageImages(files); return; }
-    try { attach({ kind: "style", source: "file", style: parseStyleTemplateImport(await files[0].text()) }); }
-    catch (err) { setError(err instanceof Error ? err.message : "Check the style file."); }
+    if (files.some(item => !item.type.startsWith("image/"))) { setError("Use the project Asset Library to import ZIPs. Attach images here."); return; }
+    stageImages(files);
   };
   const drop = (event: DragEvent) => {
-    event.preventDefault(); setDragging(false);
-    if (locked) return;
-    const card = event.dataTransfer.getData(DRAG_TYPE);
-    if (card) {
-      try {
-        const item = JSON.parse(card) as Attachment;
-        attach({ kind: item.kind, source: "library", identifier: item.identifier });
-      } catch { setError("Choose a sheet from one of your studio libraries."); }
-    } else void addFiles(Array.from(event.dataTransfer.files));
+    event.preventDefault(); setDragging(false); addFiles(Array.from(event.dataTransfer.files));
   };
 
   // Only an explicit Send click or keyboard shortcut can start a model call.
@@ -265,7 +238,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
         setChat(current); removeStaged(image);
       }
       const response: Reply = await post(`/library-workspaces/${current.id}/messages`, {
-        revision: current.revision, instruction, model, auto_render: !current.folder_id, active_asset_id: activeAsset?.id,
+        revision: current.revision, instruction, model, auto_render: true, active_asset_id: activeAsset?.id,
       });
       setChat(response.chat); setInstruction("");
       const reply = response.chat.messages.at(-1);
@@ -295,8 +268,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
     setApplyBlocked((ids) => ids.filter((id) => id !== asset.id));
     setChat(response.chat);
     if (response.credits_remaining !== undefined) setBalance(response.credits_remaining);
-    if (response.item) { publishSaved(asset.kind, response.item); setNotice("Saved to your library. Existing projects are unchanged."); }
-    else if (chat.folder_id && mode === "apply") setNotice("Text applied to the folder. Images and existing videos are unchanged.");
+    if (response.item) { publishSaved(asset.kind, response.item); setNotice("Saved to this project’s Asset Library. Existing videos are unchanged."); }
   });
 
   const remove = (kind: "assets" | "references", id: string) => void perform("Removing…", async () => {
@@ -315,11 +287,11 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
   return <aside id="studio-editor-panel" aria-labelledby="studio-editor-heading" onDragOver={(event) => { if (event.dataTransfer.types.length) { event.preventDefault(); setDragging(!locked); } }} onDragLeave={() => setDragging(false)} onDrop={drop}
     className={`min-h-0 min-w-0 flex-1 ${open ? "block" : "hidden"}`}>
     <div className="relative flex h-full min-h-0 w-full max-w-full flex-col overflow-hidden border-slate-200 bg-white text-slate-900 dark:border-white/10 dark:bg-slate-950 dark:text-slate-100 lg:border-l">
-      {dragging && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-brand-50/95 text-sm font-semibold text-brand-700 dark:bg-slate-950/95 dark:text-brand-200">Drop a sheet, template, or image</div>}
+      {dragging && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-brand-50/95 text-sm font-semibold text-brand-700 dark:bg-slate-950/95 dark:text-brand-200">Drop reference images</div>}
       <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 dark:border-white/10">
-        <div className="min-w-0"><h2 id="studio-editor-heading" tabIndex={-1} className="flex items-center gap-1.5 text-sm font-bold focus:outline-none"><Sparkles className="size-4 text-brand-500" />AI Editor</h2><p className={MUTED}>Edit characters, objects, locations, and styles.</p>{chat && <p className={`truncate font-medium ${MUTED}`}>{chat.title}</p>}</div>
+        <div className="min-w-0"><h2 id="studio-editor-heading" tabIndex={-1} className="flex items-center gap-1.5 text-sm font-bold focus:outline-none"><Sparkles className="size-4 text-brand-500" />AI Editor</h2><p className={`truncate ${MUTED}`}>{folderName}</p>{chat && <p className={`truncate font-medium ${MUTED}`}>{chat.title}</p>}</div>
         <div className="flex shrink-0 gap-1">
-          <button type="button" className={SECONDARY} disabled={!userId || !!pending} title="Recent chats" aria-label="Recent chats" aria-pressed={showHistory} onClick={() => {
+          <button type="button" className={SECONDARY} disabled={!!pending} title="Recent chats" aria-label="Recent chats" aria-pressed={showHistory} onClick={() => {
             if (!showHistory) void perform("Loading chats…", () => loadHistory());
             setShowHistory(!showHistory); setRenaming(null);
           }}>{showHistory ? "Back" : <History className="size-4" />}</button>
@@ -327,10 +299,14 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           <button type="button" className={SECONDARY} aria-label="Close AI editor" onClick={() => setPanel(null)}><X className="size-4" /></button>
         </div>
       </header>
-      {!userId ? <div className="grid flex-1 place-items-center p-6 text-center text-sm"><button type="button" className={PRIMARY} onClick={requireAuth}>Sign in to use the editor</button></div> : <>
-        <input ref={file} hidden multiple type="file" accept="image/png,image/jpeg,image/webp,.json,.txt,application/json,text/plain" onChange={(event) => {
-          void addFiles(Array.from(event.target.files ?? [])); event.target.value = "";
+      <>
+        <input ref={file} hidden multiple type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+          addFiles(Array.from(event.target.files ?? [])); event.target.value = "";
         }} />
+        {!showHistory && <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-2 dark:border-white/10">
+          {available ? <><select aria-label="Choose project asset" value={choice} className={`${INPUT} min-w-0 flex-1`} onChange={event => setChoice(event.target.value)}><option value="">{available.length ? "Choose an asset…" : "No assets saved yet"}</option>{available.map(item => <option key={item.id} value={item.id}>{item.name} · {assetTabs[item.kind]}</option>)}</select><button type="button" className={SECONDARY} disabled={!choice || locked} onClick={() => { const item = available.find(row => row.id === choice); if (item) attach({ kind: item.kind, source: "library", identifier: item.id }); setAvailable(undefined); setChoice(""); }}>Attach</button><button type="button" aria-label="Close asset picker" className={SECONDARY} onClick={() => { setAvailable(undefined); setChoice(""); }}><X className="size-4" /></button></> :
+            <button type="button" className={SECONDARY} disabled={locked} onClick={() => void perform("Loading project assets…", async () => setAvailable(await getFolderAssets(folderId)))}><Plus className="size-4" />Attach project asset</button>}
+        </div>}
         {!showHistory && chat && (chat.assets.length > 0 || chat.messages.length > 0) && <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-200 p-2 dark:border-white/10" aria-label="Drafts and conversation">
           {chat.assets.length > 2 ? <label className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className={`shrink-0 ${MUTED}`}>Drafts ({chat.assets.length})</span>
@@ -401,7 +377,7 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
           <div className="flex flex-wrap items-center gap-1.5">
             {activeAsset.dirty && <>
               <button type="button" className={canApply ? SECONDARY : PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "copy")}>Save as new{needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>
-              {canApply && <button type="button" className={PRIMARY} disabled={locked || (!chat.folder_id && saveNeedsCredits)} onClick={() => save(activeAsset, "apply")}>{chat.folder_id ? "Apply text to folder" : "Apply changes"}{!chat.folder_id && needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>}
+              {canApply && <button type="button" className={PRIMARY} disabled={locked || saveNeedsCredits} onClick={() => save(activeAsset, "apply")}>Apply to asset{needsSheet(activeAsset) && <><CreditCoinIcon className="size-4 shrink-0" />{IMAGE_COST} credits</>}</button>}
             </>}
             {activeAsset.kind === "style" && <button type="button" className={SECONDARY} disabled={locked || (balance !== null && balance < 2 * IMAGE_COST)} onClick={() => moreDemos(activeAsset)}><ImagePlus className="size-3.5" />2 more demos <CreditCoinIcon className="size-4 shrink-0" />{2 * IMAGE_COST} credits</button>}
             {activeAsset.dirty && activeAsset.can_apply && <button type="button" className={`ml-auto cursor-pointer underline ${MUTED}`} disabled={locked} onClick={() => void perform("Restoring…", async () => setChat(await post(`/library-workspaces/${chat.id}/assets/${activeAsset.id}/discard`, { revision: chat.revision })))}>Undo edits</button>}
@@ -429,10 +405,10 @@ export default function LibraryWorkspaceChat({ userId, requireAuth }: { userId?:
             <select aria-label="AI model" disabled={locked} className={INPUT} value={model} onChange={(event) => setModel(event.target.value as keyof typeof MODELS)}>{Object.entries(MODELS).map(([id, info]) => <option key={id} value={id}>{info.name} · {info.cost} credits</option>)}</select>
             <button type="button" className={`${PRIMARY} ml-auto`} disabled={locked || !instruction.trim() || lowBalance} onClick={send}><ArrowUp className="size-3.5" />Send <CreditCoinIcon className="size-4 shrink-0" />{MODELS[model].cost} + images</button>
           </div>
-          <p className={`mt-1.5 ${MUTED}`}>{lowBalance ? "Not enough credits to send." : `${MODELS[model].cost} for text${chat?.folder_id ? " · folder edits preserve reference images" : ` + ${IMAGE_COST} per automatic image. Max ${MODELS[model].cost + IMAGE_COST * MAX_AUTO_IMAGES} credits per send.`}`}</p>
+          <p className={`mt-1.5 ${MUTED}`}>{lowBalance ? "Not enough credits to send." : `${MODELS[model].cost} for text + ${IMAGE_COST} per automatic image. Max ${MODELS[model].cost + IMAGE_COST * MAX_AUTO_IMAGES} credits per send.`}</p>
           <p className={`mt-1 ${MUTED}`}>Enter to send · Shift+Enter for a new line</p>
         </footer>}
-      </>}
+      </>
     </div>
     {zoom && <ImageZoomPopUp isOpen onClose={() => setZoom("")} imageUrl={zoom} alt="Reference" />}
     {deleteTarget && <ConformationMessagePopUp isOpen title="Delete this chat?" confirmText="Delete chat" isDestructive confirming={Boolean(pending)} onClose={() => setDeleteTarget(null)} onConfirm={() => {

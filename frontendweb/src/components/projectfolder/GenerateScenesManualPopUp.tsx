@@ -143,7 +143,7 @@ function prepareManualResponse(raw: string): PreparedManualResponse {
 }
 
 interface GenerateScenesManualPopUpProps {
-  visualSheets: import("@/components/VisualSheetLibrary").VisualSheet[];
+  visualSheets: import("@/types/visualSheet").VisualSheet[];
   isOpen: boolean;
   onClose: () => void;
   project: Project;

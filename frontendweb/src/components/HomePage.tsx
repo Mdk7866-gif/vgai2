@@ -139,7 +139,7 @@ export default function Home() {
         <section id="your-projects" className="scroll-mt-6 space-y-5" aria-busy={loading || authLoading}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Your projects</h2>
-            <Link href="/liked_projects" className="text-sm font-medium text-brand-600 dark:text-brand-300">Liked projects →</Link>
+            <Link href="/folders" className="text-sm font-medium text-brand-600 dark:text-brand-300">Project folders →</Link>
           </div>
           {!loading && !authLoading && projects.length > 0 && <LibrarySearch value={query} onChange={(value) => { setQuery(value); setVisibleCount(6); }} label="Search your projects" count={filtered.length} />}
           {loading || authLoading ? (
@@ -171,8 +171,8 @@ export default function Home() {
       )}
 
       <section aria-label="Reusable creative libraries" className="grid gap-4 sm:grid-cols-2">
-        {[{ href: "/characters", icon: Users, title: "Keep your characters consistent", copy: "Browse starter characters or build your own reusable cast." }, { href: "/style_templates", icon: Palette, title: "Choose the look of your video", copy: "Explore starter styles, from cinematic to illustrated." }].map(({ href, icon: Icon, title, copy }) => (
-          <Link key={href} href={href} className="group flex items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-brand-300 dark:border-white/10 dark:bg-surface dark:hover:border-brand-400/40">
+        {[{ href: "/folders", icon: Users, title: "Keep your characters consistent", copy: "Give each project folder its own cast of reusable characters." }, { href: "/folders", icon: Palette, title: "Choose the look of your video", copy: "Create styles, props, and locations in each project’s Asset Library." }].map(({ href, icon: Icon, title, copy }) => (
+          <Link key={title} href={href} className="group flex items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-brand-300 dark:border-white/10 dark:bg-surface dark:hover:border-brand-400/40">
             <span className="rounded-xl bg-brand-50 p-3 text-brand-600 dark:bg-brand-400/10 dark:text-brand-300"><Icon className="h-5 w-5" /></span>
             <div><h2 className="text-sm font-semibold text-slate-900 dark:text-white">{title}</h2><p className="mt-1 text-sm leading-6 text-slate-500 dark:text-slate-400">{copy}</p></div>
           </Link>

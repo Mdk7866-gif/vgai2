@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { X, Loader2, Check, Palette, AlertTriangle, Pencil } from "lucide-react";
 import { authFetch } from "@/lib/api";
+import { getFolderStyles } from "@/lib/projectAssets";
 import type { StyleTemplate } from "@/types/styletemplate";
 import type { Project } from "@/types/project";
 import EditStyleTemplateCardPopUp, { StyleTemplateFormValues } from "@/components/styletemplates/EditStyleTemplateCardPopUp";
@@ -41,8 +42,7 @@ export const ChooseStyleTemplatePopUp = ({
     if (!isOpen) return;
     let cancelled = false;
     const startTimer = setTimeout(() => setLoading(true), 0);
-    authFetch("/styletemplates/")
-      .then((res) => res.json())
+    getFolderStyles(project.folder_id)
       .then((data) => {
         if (!cancelled) setTemplates(data);
       })
@@ -56,7 +56,7 @@ export const ChooseStyleTemplatePopUp = ({
       cancelled = true;
       clearTimeout(startTimer);
     };
-  }, [isOpen]);
+  }, [isOpen, project.folder_id]);
 
   const handleImport = async (templateId: string) => {
     setImportingId(templateId);
@@ -213,7 +213,7 @@ export const ChooseStyleTemplatePopUp = ({
 
           <div>
             <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-2.5">
-              Your Style Template Library
+              This project folder’s style templates
             </h3>
             <div className="flex flex-col gap-3">
             {loading ? (
@@ -223,7 +223,7 @@ export const ChooseStyleTemplatePopUp = ({
           ) : templates.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center gap-2 py-10 bg-slate-50 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
               <Palette className="w-5 h-5 text-slate-400 dark:text-slate-500" />
-              <p className="text-sm text-slate-500 dark:text-slate-400">No style templates in your library yet.</p>
+              <p className="text-sm text-slate-500 dark:text-slate-400">No styles in this project folder yet. Add one in the folder’s Asset Library.</p>
             </div>
           ) : (
             templates.map((t) => {

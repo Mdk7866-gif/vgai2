@@ -8,9 +8,6 @@ export interface VideoFolder {
   id: string;
   name: string;
   context: string;
-  character_ids: string[] | null;
-  style_id: string | null;
-  use_default_style: boolean;
 }
 
 export interface ProjectListItem {
@@ -29,8 +26,8 @@ interface ProjectsContextType {
   loading: boolean;
   refresh: () => Promise<void>;
   folders: VideoFolder[];
-  saveFolder: (settings: Omit<VideoFolder, "id">, id?: string) => Promise<VideoFolder>;
-  removeFolder: (id: string, destination?: string) => Promise<void>;
+  saveFolder: (settings: Partial<Omit<VideoFolder, "id">>, id?: string) => Promise<VideoFolder>;
+  removeFolder: (id: string, destination?: string, discardAssets?: boolean) => Promise<void>;
   scriptToImport: { name: string; script: string } | null;
   stageScript: (draft: { name: string; script: string } | null) => void;
   createProject: (folderId: string, name: string, script?: string) => Promise<ProjectListItem>;
@@ -130,22 +127,24 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     };
   }, [userId, authLoading]);
 
-  const saveFolder = useCallback(async (settings: Omit<VideoFolder, "id">, id?: string) => {
+  const saveFolder = useCallback(async (settings: Partial<Omit<VideoFolder, "id">>, id?: string) => {
     const res = await authFetch(id ? `/folders/${id}` : "/folders/", {
-      method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings),
+      method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings),
     });
     const folder: VideoFolder = await res.json();
     setFolders(rows => id ? rows.map(row => row.id === id ? folder : row) : [...rows, folder]);
     return folder;
   }, []);
 
-  const removeFolder = useCallback(async (id: string, destination?: string) => {
-    const path = `/folders/${id}${destination ? `?move_to=${encodeURIComponent(destination)}` : ""}`;
+  const removeFolder = useCallback(async (id: string, destination?: string, discardAssets?: boolean) => {
+    const query = new URLSearchParams();
+    if (destination) query.set("move_to", destination);
+    if (discardAssets) query.set("discard_assets", "true");
+    const path = `/folders/${id}?${query}`;
     try {
       await authFetch(path, { method: "DELETE" });
     } catch (err) {
-      // A concurrent insert can prevent deletion after the other videos moved.
-      // Refresh both lists instead of guessing where those videos are now.
+      // Folder membership can change in another tab while the dialog is open.
       await refresh();
       throw err;
     }

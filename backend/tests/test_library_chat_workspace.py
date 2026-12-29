@@ -149,6 +149,37 @@ class LibraryWorkspaceTests(unittest.TestCase):
     def patch_asset(asset: dict, **fields) -> workspace.AssetPatch:
         return workspace.AssetPatch.model_validate({key: None for key in workspace.AssetPatch.model_fields} | {"id": asset["id"], **fields})
 
+    def test_folder_chat_history_and_attachments_stay_in_their_project(self):
+        folder, other = str(uuid4()), str(uuid4())
+        identifier = str(uuid4())
+        row = {"id": identifier, "kind": "object", "name": "Prop", "description": "A small prop", "data": {},
+               "updated_at": STAMP, "image_urls": []}
+
+        def owned(folder_id, user_id):
+            self.assertEqual(user_id, self.user)
+            if folder_id not in (folder, other):
+                raise workspace.HTTPException(404, "Folder not found")
+            return {"id": folder_id, "name": "Story", "context": "Story continuity"}
+
+        def get_asset(folder_id, user_id, asset_id, kind):
+            if (folder_id, user_id, asset_id, kind) != (folder, self.user, identifier, "object"):
+                raise workspace.HTTPException(404, "Asset not found")
+            return row
+
+        with (patch.object(workspace.project_assets, "owned_folder", side_effect=owned),
+              patch.object(workspace.project_assets, "asset_row", side_effect=get_asset)):
+            chat = self.ok(self.client.post("/library-workspaces", json={"folder_id": folder}))
+            second = self.ok(self.client.post("/library-workspaces", json={"folder_id": other}))
+            self.assertEqual(chat["folder_id"], folder)
+            history = self.ok(self.client.get("/library-workspaces", params={"folder_id": folder}))
+            self.assertEqual([item["id"] for item in history["items"]], [chat["id"]])
+            self.assertEqual(self.client.get("/library-workspaces", params={"folder_id": str(uuid4())}).status_code, 404)
+            fields = {"kind": "object", "source": "library", "identifier": identifier}
+            self.assertEqual(self.act(f"/library-workspaces/{second['id']}", second, "attachments", **fields).status_code, 404)
+            attached = self.ok(self.act(f"/library-workspaces/{chat['id']}", chat, "attachments", **fields))
+            self.assertEqual(attached["assets"][0]["draft"]["name"], "Prop")
+        self.reserve.assert_not_called()
+
     def test_history_is_owner_scoped_and_legacy_resume_keeps_id_draft_and_messages(self):
         owned = self.legacy_row()
         other = self.legacy_row(owner=self.other_user)
