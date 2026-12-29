@@ -19,6 +19,9 @@ OPENAI_PRO_SCENE_SPLIT_REASONING_EFFORT = "medium"
 OPENAI_IMAGE_BASE_MODEL = "gpt-image-2.6-flare"
 OPENAI_IMAGE_PRO_MODEL = "gpt-image-2.6-sunburst"
 
+# Exact 16:9 landscape; both edges are divisible by 16 as required by the image API.
+REFERENCE_SHEET_IMAGE_SIZE = "1792x1008"
+
 
 def get_openai_client() -> AsyncOpenAI | None:
     """Returns an async OpenAI client, or None if the API key isn't configured yet."""

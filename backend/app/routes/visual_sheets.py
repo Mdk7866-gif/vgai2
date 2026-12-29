@@ -11,7 +11,7 @@ from supabase_auth.types import User
 from app.auth import get_current_user
 from app.cloudinary import copy_image_from_url, delete_media, upload_image_bytes
 from app.credits import IMAGE_BASE_CREDIT_COST, refund_misc_credits, reserve_misc_credits
-from app.openai_client import OPENAI_IMAGE_BASE_MODEL, openai_client
+from app.openai_client import OPENAI_IMAGE_BASE_MODEL, REFERENCE_SHEET_IMAGE_SIZE, openai_client
 from app.supabase import supabase
 
 router = APIRouter(prefix="/visual-sheets", tags=["visual sheets"])
@@ -162,6 +162,7 @@ async def generate_sheet(kind: Kind, payload: Generate, user: User = Depends(get
     }[kind, payload.layout]
     prompt = (
         f"Create one professional 2×2 reference contact sheet of the exact same {kind} in all four cells. "
+        "Use a 16:9 landscape canvas for the whole grid. Frame each view within its cell without stretching or cropping essential details. "
         f"Four panels in reading order: {views}. Keep layout, scale, colors, materials, logos and landmarks "
         "consistent across all views. The camera moves, the subject does not change. "
         "Do not invent an interior or alternate location. No cell labels or extra text.\n"
@@ -172,7 +173,7 @@ async def generate_sheet(kind: Kind, payload: Generate, user: User = Depends(get
     balance = reserve_misc_credits(user.id, IMAGE_BASE_CREDIT_COST, f"generating a {kind} contact sheet")
     try:
         result = await openai_client.with_options(max_retries=0).images.generate(
-            model=OPENAI_IMAGE_BASE_MODEL, prompt=prompt, size="1024x1024", quality="low",
+            model=OPENAI_IMAGE_BASE_MODEL, prompt=prompt, size=REFERENCE_SHEET_IMAGE_SIZE, quality="low",
         )
         image = result.data[0].b64_json if result.data else None
         if not image:

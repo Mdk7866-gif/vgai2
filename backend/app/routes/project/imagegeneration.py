@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 SCENES_PER_CREDIT_MANUAL = 5
 
 # The image API requires both edges to be multiples of 16 — same reasoning as
-# characters/generatecharacter.py's SHEET_IMAGE_SIZE.
+# REFERENCE_SHEET_IMAGE_SIZE in app/openai_client.py.
 IMAGE_SIZE_BY_ASPECT_RATIO = {"16:9": "1792x1008", "9:16": "1008x1792"}
 DEFAULT_IMAGE_SIZE = "1792x1008"
 

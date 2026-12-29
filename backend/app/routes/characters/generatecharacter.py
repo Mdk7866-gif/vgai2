@@ -13,6 +13,7 @@ from app.openai_client import (
     OPENAI_IMAGE_PRO_MODEL,
     OPENAI_TEXT_MODEL,
     OPENAI_TEXT_REASONING_EFFORT,
+    REFERENCE_SHEET_IMAGE_SIZE,
     openai_client,
 )
 from app.schemas.character import (
@@ -27,15 +28,10 @@ router = APIRouter(prefix="/characters", tags=["characters"])
 GENERATE_CREDIT_COST = IMAGE_BASE_CREDIT_COST
 GENERATE_PRO_CREDIT_COST = IMAGE_PRO_CREDIT_COST
 
-# The image API requires both edges to be multiples of 16. 1792x1008 = 16*112 x 16*63,
-# and 112:63 reduces to exactly 16:9 (unlike the legacy 1792x1024 DALL-E-3 size, which is 1.75:1).
-SHEET_IMAGE_SIZE = "1792x1008"
-
-
 CHARACTER_PROMPT_SYSTEM_MESSAGE = (
     "You are a concept artist's assistant. Given a character's name and description "
     "(and optionally a reference photo), write a single detailed image-generation prompt "
-    "for a character reference sheet laid out as a two-row grid on a plain, evenly lit "
+    "for a character reference sheet on an exact 16:9 landscape canvas, laid out as a two-row grid on a plain, evenly lit "
     "pure white (#FFFFFF) background, with a thin divider line between each cell:\n\n"
     "- Row 1 — five equal-height full-body panels, same character scale and ground line "
     "in every panel, left to right: 3/4 view, front view, back view, right profile view, "
@@ -105,20 +101,21 @@ async def _generate_sheet_image(
     reference_mime: str | None,
     quality: str,
 ) -> str:
+    prompt = "Use the full 16:9 landscape canvas; keep all figures and labels in frame.\n" + prompt
     try:
         if reference_bytes:
             result = await openai_client.images.edit(
             model=OPENAI_IMAGE_PRO_MODEL if quality == "high" else OPENAI_IMAGE_BASE_MODEL,
                 image=(reference_filename or "reference.png", reference_bytes, reference_mime or "image/png"),
                 prompt=prompt,
-                size=SHEET_IMAGE_SIZE,
+                size=REFERENCE_SHEET_IMAGE_SIZE,
                 quality=quality,
             )
         else:
             result = await openai_client.images.generate(
             model=OPENAI_IMAGE_PRO_MODEL if quality == "high" else OPENAI_IMAGE_BASE_MODEL,
                 prompt=prompt,
-                size=SHEET_IMAGE_SIZE,
+                size=REFERENCE_SHEET_IMAGE_SIZE,
                 quality=quality,
             )
     except Exception as e:

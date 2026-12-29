@@ -24,9 +24,8 @@ from app.auth import get_current_user
 from app.cloudinary import delete_media, upload_image_bytes
 from app.config import settings
 from app.credits import refund_misc_credits, reserve_misc_credits
-from app.openai_client import OPENAI_IMAGE_BASE_MODEL, openai_client
+from app.openai_client import OPENAI_IMAGE_BASE_MODEL, REFERENCE_SHEET_IMAGE_SIZE, openai_client
 from app.routes import library_chats as legacy
-from app.routes.characters.generatecharacter import SHEET_IMAGE_SIZE
 from app.routes.project import folder_assets as project_assets
 from app.routes.styletemplates.crud import (
     GENERATE_DEMO_IMAGE_CREDIT_COST,
@@ -749,7 +748,9 @@ async def _render_character(asset: dict, images: dict[str, tuple[str, str]], fol
     draft = asset["draft"]
     prompt = (
         f"Create or edit the character sheet named {draft['name']}. Sheet brief: {draft['description']}\n"
-        "Follow the brief's cast and layout. One person may appear in several views and expressions. Several named people "
+        "Use a 16:9 landscape canvas even when the source sheet has a different ratio. Recompose to keep every figure "
+        "and label fully visible without stretching or cropping. Follow the brief's cast and layout. One person may "
+        "appear in several views and expressions. Several named people "
         "must be a clean cast sheet: equal cells, no overlap, every person fully visible, same scale and art style, plain white "
         "background. Put each person's exact brief label in bold uppercase directly under that person, and do not add, rename, "
         "or swap labels. Make clothing, hair, and silhouette distinct so later scenes can tell them apart. Use one row for up "
@@ -769,10 +770,10 @@ async def _render_character(asset: dict, images: dict[str, tuple[str, str]], fol
             blobs = await asyncio.gather(*(legacy._read_reference(url) for url in unique_images))
             files = [(f"reference_{i}.{mime.split('/')[-1]}", data, mime) for i, (data, mime) in enumerate(blobs)]
             result = await client.images.edit(model=OPENAI_IMAGE_BASE_MODEL, image=files, prompt=prompt,
-                                              size=SHEET_IMAGE_SIZE, quality="low")
+                                              size=REFERENCE_SHEET_IMAGE_SIZE, quality="low")
         else:
             result = await client.images.generate(model=OPENAI_IMAGE_BASE_MODEL, prompt=prompt,
-                                                  size=SHEET_IMAGE_SIZE, quality="low")
+                                                  size=REFERENCE_SHEET_IMAGE_SIZE, quality="low")
     image = result.data[0].b64_json if result.data else None
     if not image:
         raise HTTPException(status_code=502, detail="Image generation did not return a character sheet.")

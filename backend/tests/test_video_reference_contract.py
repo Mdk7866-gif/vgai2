@@ -12,6 +12,20 @@ from app.schemas.project import ProjectCreate
 
 
 class VideoReferenceContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_object_and_location_contacts_request_exact_landscape_canvas(self):
+        image = AsyncMock(return_value=SimpleNamespace(data=[SimpleNamespace(b64_json="aW1hZ2U=")]))
+        client = Mock()
+        client.with_options.return_value.images.generate = image
+        user = SimpleNamespace(id=str(uuid4()))
+        with patch.object(visual_sheets, "openai_client", client), patch.object(visual_sheets, "reserve_misc_credits", return_value=12):
+            for kind in ("object", "location"):
+                with self.subTest(kind=kind):
+                    result = await visual_sheets.generate_sheet(kind, visual_sheets.Generate(name="Reference", description="A visual reference"), user)
+                    self.assertEqual(result["credits_remaining"], 12)
+                    self.assertEqual(image.await_args.kwargs["size"], "1792x1008")
+                    self.assertIn("16:9 landscape canvas", image.await_args.kwargs["prompt"])
+                    self.assertIn("2×2", image.await_args.kwargs["prompt"])
+
     async def test_failed_contact_sheet_attempt_refunds_before_saving(self):
         image = AsyncMock(side_effect=RuntimeError("provider fixture"))
         client = Mock()

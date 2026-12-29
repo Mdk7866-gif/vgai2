@@ -1,3 +1,4 @@
+import { REFERENCE_IMAGE_FRAMING } from "./aiContext";
 import { ZipWriter } from "./zip";
 
 export const sheetKindLabels = { character: "Character", style: "Style Template", object: "Object", location: "Location" } as const;
@@ -10,7 +11,8 @@ export function libraryManifest(sheet: BundleSheet, images: string[] = []) {
 
 export function librarySheetContext(sheet: BundleSheet, imageCount: number) {
   const images = Array.from({ length: imageCount }, (_, i) => `images/reference-${i + 1}.png`);
-  return `Revise this vgAI2 ${sheetKindLabels[sheet.kind]} as I direct. Keep unrelated details consistent. Deliver a downloadable ZIP with the following version 1 manifest.json at its root, revised to match the request. Attach actual PNG, JPEG or WebP files inside images/ and make the paths match exactly; use the images I provide as references. Do not claim a ZIP or image is attached unless it exists. I will import this as a new sheet, not overwrite the original.\n\n${JSON.stringify(libraryManifest(sheet, images), null, 2)}`;
+  const framing = sheet.kind === "style" ? "" : `\n\n${REFERENCE_IMAGE_FRAMING}`;
+  return `Revise this vgAI2 ${sheetKindLabels[sheet.kind]} as I direct. Keep unrelated details consistent. Deliver a downloadable ZIP with the following version 1 manifest.json at its root, revised to match the request. Attach actual PNG, JPEG or WebP files inside images/ and make the paths match exactly; use the images I provide as references. Do not claim a ZIP or image is attached unless it exists. I will import this as a new sheet, not overwrite the original.${framing}\n\n${JSON.stringify(libraryManifest(sheet, images), null, 2)}`;
 }
 
 const encoder = new TextEncoder();

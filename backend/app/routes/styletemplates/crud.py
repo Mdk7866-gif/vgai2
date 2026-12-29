@@ -33,7 +33,7 @@ DEMO_IMAGE_FOLDER = "style_templates"
 GENERATE_DEMO_IMAGE_CREDIT_COST = IMAGE_BASE_CREDIT_COST
 
 # The image API requires both edges to be multiples of 16 (see the same note on
-# characters/generatecharacter.py's SHEET_IMAGE_SIZE). 1792x1008 reduces to
+# REFERENCE_SHEET_IMAGE_SIZE in app/openai_client.py). 1792x1008 reduces to
 # exactly 16:9; its transpose, 1008x1792, is the 9:16 portrait counterpart.
 DEMO_IMAGE_SIZES: dict[str, str] = {"16:9": "1792x1008", "9:16": "1008x1792"}
 

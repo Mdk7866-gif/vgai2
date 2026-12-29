@@ -41,6 +41,7 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
   const [copying, setCopying] = useState(false);
   const [copiedAssets, setCopiedAssets] = useState<ProjectAsset[]>([]);
   const [showContext, setShowContext] = useState(false);
+  const [copiedBrief, setCopiedBrief] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const projectContext = `${folder.name}\n\n${folder.context || "(No project context saved yet.)"}`;
@@ -54,8 +55,8 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
     finally { setSaving(false); }
   }
   async function copy() {
-    setError("");
-    try { await navigator.clipboard.writeText(brief); setNotice("AI context copied. Paste it into your AI chat."); }
+    setError(""); setNotice(""); setCopiedBrief(null);
+    try { await navigator.clipboard.writeText(brief); setCopiedBrief(brief); setNotice("AI context copied. Paste it into your AI chat."); }
     catch { setShowContext(true); }
   }
   async function exportAll() {
@@ -78,7 +79,7 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
     </form>
     <section className={`${panel} space-y-3`}><div><h2 className="text-lg font-semibold">Create with external AI</h2><p className={muted}>Paste the project brief into ChatGPT or Gemini. Export a ZIP when the assistant needs the actual reference images. Import the finished assets here.</p></div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="studio-primary" onClick={() => void copy()}><Copy className="size-4" />Copy AI context</button>
+        <button type="button" className="studio-primary" onClick={() => void copy()}>{copiedBrief === brief ? <><CircleCheck aria-hidden="true" className="size-4 rounded-full bg-emerald-100 text-emerald-800" />AI context copied</> : <><Copy aria-hidden="true" className="size-4" />Copy AI context</>}</button>
         <button type="button" className="studio-secondary" disabled={!assets.length || !!exportStatus} onClick={() => void exportAll()}><Download className="size-4" />{exportStatus ? "Preparing export…" : "Export asset library"}</button>
         <LibraryImportButton folderId={folder.id} onImported={merge} />
       </div>
@@ -234,7 +235,7 @@ function AssetForm({ folderId, kind, existing, close, saved }: { folderId: strin
       </>}
       <fieldset disabled={!!busy} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
         <legend className="px-1 text-sm font-medium">Reference images</legend>
-        <p id={fileHelpId} className={muted}>{kind === "character" ? "One character sheet is required. A 16:9 board can show several angles and expressions." : `Optional: up to ${limit} images.`} PNG, JPG or WebP; up to 10 MB each. {existing?.image_urls.length ? "New images replace the current images when you save." : ""}</p>
+        <p id={fileHelpId} className={muted}>{kind === "character" ? "One character sheet is required. New AI-generated sheets use a 16:9 landscape canvas." : `Optional: up to ${limit} images.`} PNG, JPG or WebP; up to 10 MB each. {existing?.image_urls.length ? "New images replace the current images when you save." : ""}</p>
         <input ref={fileInput} type="file" hidden accept="image/png,image/jpeg,image/webp" multiple={limit > 1} onChange={e => {
           const picked = [...(e.currentTarget.files ?? [])];
           e.currentTarget.value = "";
@@ -257,7 +258,7 @@ function AssetForm({ folderId, kind, existing, close, saved }: { folderId: strin
         {kind !== "character" && !!existing?.image_urls.length && !files.length && !generated.length && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeImages} onChange={e => setRemoveImages(e.target.checked)} />Remove existing images</label>}
         {(kind === "object" || kind === "location") && <div className="flex flex-wrap gap-2">
           <select aria-label="Contact sheet view" className="rounded-lg border border-slate-300 bg-background px-2 text-sm dark:border-slate-700" value={layout} onChange={e => setLayout(e.target.value === "detail" ? "detail" : "overview")}><option value="overview">Overview views</option><option value="detail">Detail views</option></select>
-          <button type="button" className="studio-secondary" disabled={!name.trim() || !description.trim() || files.length + generated.length >= limit || (balance !== null && balance < IMAGE_BASE_CREDIT_COST)} onClick={() => void generate()}>Generate 2×2 sheet <CreditCoinIcon className="size-4" />{IMAGE_BASE_CREDIT_COST} credits</button>
+          <button type="button" className="studio-secondary" disabled={!name.trim() || !description.trim() || files.length + generated.length >= limit || (balance !== null && balance < IMAGE_BASE_CREDIT_COST)} onClick={() => void generate()}>Generate 16:9 contact sheet <CreditCoinIcon className="size-4" />{IMAGE_BASE_CREDIT_COST} credits</button>
         </div>}
         {generated.map((file, i) => <div key={`${file.name}-${i}`} className={`flex items-center justify-between gap-2 ${muted}`}>{file.name}<button type="button" className="studio-secondary" onClick={() => setGenerated(rows => rows.filter((_, index) => i !== index))}>Remove draft</button></div>)}
       </fieldset>
