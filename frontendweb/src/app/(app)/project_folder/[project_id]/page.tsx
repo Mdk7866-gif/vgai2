@@ -10,7 +10,9 @@ import {
   Download,
   ImageIcon,
   Loader2,
+  MapPin,
   Mic,
+  Package,
   Palette,
   Pencil,
   Settings,
@@ -39,7 +41,9 @@ import GenerateScenesManualPopUp from "@/components/projectfolder/GenerateScenes
 import ManualImageGenerationPromptCopyPopUp from "@/components/projectfolder/ManualImageGenerationPromptCopyPopUp";
 import SceneCard from "@/components/projectfolder/SceneCard";
 import type { VideoReferences } from "@/components/projectfolder/SceneReferences";
-import VideoReferenceSettings from "@/components/projectfolder/VideoReferenceSettings";
+import ChooseVideoReferences from "@/components/projectfolder/ChooseVideoReferences";
+import VideoContextSettings from "@/components/projectfolder/VideoContextSettings";
+import type { VisualKind, VisualSheet } from "@/types/visualSheet";
 import VideoMetaDataCard from "@/components/projectfolder/VideoMetaDataCard";
 import type { Project, ProjectCharacter } from "@/types/project";
 import type {
@@ -109,7 +113,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<Project | null>(null);
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [references, setReferences] = useState<VideoReferences>({ sheets: [], links: [] });
-  const [referenceSettings, setReferenceSettings] = useState(false);
+  const [referenceKind, setReferenceKind] = useState<VisualKind>();
+  const [videoContextOpen, setVideoContextOpen] = useState(false);
   const [projectCharacters, setProjectCharacters] = useState<ProjectCharacter[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -805,7 +810,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     <div className="flex min-w-0 flex-col gap-6 pb-16 animate-in fade-in duration-500">
       {/* Header */}
       <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-3xl border border-brand-200/60 bg-gradient-to-r from-white to-brand-50 p-4 sm:p-6 dark:border-white/10 dark:from-surface dark:to-slate-900">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2"><p className="eyebrow">Video workspace</p><button type="button" className="studio-secondary" onClick={() => setReferenceSettings(true)}>Video reference settings</button></div>
+        <p className="eyebrow w-full">Video workspace</p>
         {nameEditing ? (
           <>
             <input
@@ -847,7 +852,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           <div className="min-w-0 flex-1">
             <h2 id="script-stage" className="font-semibold text-slate-900 dark:text-white">Script &amp; scene breakdown</h2>
             <p className="mt-0.5 break-words text-xs text-slate-600 dark:text-slate-300">
-              {setupOpen ? "Choose a style and characters, then split your script into scenes." : `${wordCount.toLocaleString()} words · ${project.snapshot_styletemplate_name ?? "No style"} · ${projectCharacters.length} characters`}
+              {setupOpen ? "Choose a style to split your script. Characters, objects, and locations are optional." : `${wordCount.toLocaleString()} words · ${project.snapshot_styletemplate_name ?? "No style"} · ${projectCharacters.length} characters · ${references.sheets.filter(sheet => sheet.kind === "object").length} objects · ${references.sheets.filter(sheet => sheet.kind === "location").length} locations`}
             </p>
           </div>
           {scenes.length > 0 && <button type="button" aria-controls="project-setup" aria-expanded={setupOpen}
@@ -915,10 +920,21 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             className="flex items-center gap-3 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface hover:border-brand-300 dark:hover:border-brand-500/50 transition-all cursor-pointer text-left"
           >
             <Palette className="w-4.5 h-4.5 text-brand-500 flex-shrink-0" />
-            <span className="flex-1 min-w-0 text-[13.5px] font-medium text-slate-700 dark:text-slate-200 truncate">
-              {project.snapshot_styletemplate_name ?? "Style Template"}
+            <span className="min-w-0 flex-1 text-[13.5px] font-medium text-slate-700 dark:text-slate-200">
+              Style template
+              {project.snapshot_styletemplate_name && <span className="block truncate text-xs font-normal text-slate-500 dark:text-slate-400">{project.snapshot_styletemplate_name}</span>}
             </span>
+            {!hasStyleTemplate && <span className="shrink-0 text-xs font-semibold text-brand-700 dark:text-brand-300">Required</span>}
           </button>
+
+          {([{ kind: "object", label: "Objects", Icon: Package }, { kind: "location", label: "Locations", Icon: MapPin }] as const).map(({ kind, label, Icon }) => (
+            <button key={kind} type="button" onClick={() => requireAuth() && setReferenceKind(kind)}
+              className="flex items-center gap-3 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface hover:border-brand-300 dark:hover:border-brand-500/50 transition-all cursor-pointer text-left">
+              <Icon aria-hidden="true" className="w-4.5 h-4.5 shrink-0 text-brand-500" />
+              <span className="flex-1 text-[13.5px] font-medium text-slate-700 dark:text-slate-200">{label}</span>
+              <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{references.sheets.filter(sheet => sheet.kind === kind).length}</span>
+            </button>
+          ))}
 
           <button
             onClick={() => requireAuth() && setVoiceoverPopupOpen(true)}
@@ -935,6 +951,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             <Settings className="w-4.5 h-4.5 text-slate-500 flex-shrink-0" />
             <span className="flex-1 min-w-0 text-[13.5px] font-medium text-slate-700 dark:text-slate-200">Advanced Settings</span>
           </button>
+          <button type="button" className="min-h-10 self-start rounded-lg px-3 text-sm font-medium text-brand-700 underline-offset-4 hover:underline dark:text-brand-300" onClick={() => requireAuth() && setVideoContextOpen(true)}>Video context</button>
         </div>
       </div>
 
@@ -1210,9 +1227,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      {referenceSettings && <VideoReferenceSettings project={project} sheets={references.sheets} close={() => setReferenceSettings(false)}
-        onProject={updated => setProject(previous => previous?.id === updated.id ? { ...previous, ...updated, script: previous.script } : previous)}
-        onSheet={sheet => setReferences(previous => ({ ...previous, sheets: [...previous.sheets.filter(s => s.id !== sheet.id), sheet] }))} />}
+      {referenceKind && <ChooseVideoReferences key={`${project.id}:${referenceKind}`} projectId={project.id} folderId={project.folder_id} kind={referenceKind} sheets={references.sheets} close={() => setReferenceKind(undefined)}
+        onSheet={(sheet: VisualSheet) => setReferences(previous => ({ ...previous, sheets: [...previous.sheets.filter(item => item.id !== sheet.id), sheet] }))} />}
+      {videoContextOpen && <VideoContextSettings key={project.id} project={project} close={() => setVideoContextOpen(false)}
+        onSaved={updated => setProject(previous => previous?.id === updated.id ? { ...previous, ...updated, script: previous.script } : previous)} />}
       <ChooseCharacterPopUp
         isOpen={charactersPopupOpen}
         onClose={() => setCharactersPopupOpen(false)}

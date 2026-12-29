@@ -224,9 +224,10 @@ function DeleteFolder({ folder, close, videoCount, hiddenCount, assetCount }: {
       </ul>
     </div>
     <p className={muted}>Assets you’ve already copied to other projects and your credit history are kept.</p>
-    <label className="block space-y-1 text-sm font-medium">
-      <span className="block break-words">Type <strong>{folder.name}</strong> to confirm</span>
-      <input className={field} value={confirmation} onChange={e => setConfirmation(e.target.value)} maxLength={120} autoComplete="off" spellCheck={false} required disabled={pending} />
+    <label className="block space-y-2 text-sm font-medium">
+      <span className="block">Type this project name to confirm:</span>
+      <strong dir="auto" className="block w-fit max-w-full break-words rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-base font-bold text-red-900 dark:border-red-400/30 dark:bg-red-950/40 dark:text-red-100">{folder.name}</strong>
+      <input className={field} placeholder="Enter project name" value={confirmation} onChange={e => setConfirmation(e.target.value)} maxLength={120} autoComplete="off" spellCheck={false} required disabled={pending} />
     </label>
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
     {pending && <StudioLoading title="Deleting project and its contents…" detail="Keep this page open until you return to your project folders." />}

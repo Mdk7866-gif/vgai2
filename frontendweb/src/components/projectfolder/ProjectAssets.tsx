@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
-import { ArrowRight, CircleCheck, Copy, Download, FolderInput, ImageOff, Pencil, Plus, Sparkles, Star, Trash2 } from "lucide-react";
+import { ArrowRight, CircleCheck, Copy, Download, FolderInput, ImageOff, Pencil, Plus, Sparkles, Star, Trash2, Upload } from "lucide-react";
 import { StudioDialog } from "@/components/StudioContextDialog";
 import StudioContextDialog from "@/components/StudioContextDialog";
 import StudioLoading from "@/components/StudioLoading";
@@ -180,6 +180,8 @@ function AssetForm({ folderId, kind, existing, close, saved }: { folderId: strin
   const [description, setDescription] = useState(existing?.description ?? "");
   const [style, setStyle] = useState<StyleData>({ image_prompt: "", animation_prompt: "", image_aspect_ratio: "16:9", video_aspect_ratio: "16:9", scene_density: "medium", best_for: null, youtube_title_description_tags_prompt: null, youtube_thumbnail_image_prompt: null, ...existing?.data });
   const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const fileHelpId = useId();
   const [generated, setGenerated] = useState<File[]>([]);
   const [removeImages, setRemoveImages] = useState(false);
   const [layout, setLayout] = useState<"overview" | "detail">("overview");
@@ -232,12 +234,26 @@ function AssetForm({ folderId, kind, existing, close, saved }: { folderId: strin
       </>}
       <fieldset disabled={!!busy} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
         <legend className="px-1 text-sm font-medium">Reference images</legend>
-        <p className={muted}>{kind === "character" ? "One character sheet is required. A 16:9 board can show several angles and expressions." : `Optional: up to ${limit} images.`} PNG, JPG or WebP; up to 10 MB each. {existing?.image_urls.length ? "Adding files replaces the current images." : ""}</p>
-        <input type="file" aria-label="Upload reference images" accept="image/png,image/jpeg,image/webp" multiple={limit > 1} className="block max-w-full text-sm" onChange={e => {
-          const picked = [...(e.target.files ?? [])]; setError("");
-          if (picked.length + generated.length > limit || picked.some(file => file.size > 10 * 1024 * 1024)) { e.target.value = ""; setFiles([]); setError(`Choose up to ${limit} images, at most 10 MB each.`); return; }
-          setFiles(picked);
+        <p id={fileHelpId} className={muted}>{kind === "character" ? "One character sheet is required. A 16:9 board can show several angles and expressions." : `Optional: up to ${limit} images.`} PNG, JPG or WebP; up to 10 MB each. {existing?.image_urls.length ? "New images replace the current images when you save." : ""}</p>
+        <input ref={fileInput} type="file" hidden accept="image/png,image/jpeg,image/webp" multiple={limit > 1} onChange={e => {
+          const picked = [...(e.currentTarget.files ?? [])];
+          e.currentTarget.value = "";
+          if (!picked.length) return;
+          if (picked.length + generated.length > limit || picked.some(file => file.size > 10 * 1024 * 1024)) {
+            setError(`Choose up to ${limit} images total, at most 10 MB each.`);
+            return;
+          }
+          setError(""); setFiles(picked);
         }} />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="studio-primary" aria-describedby={fileHelpId} onClick={() => fileInput.current?.click()}>
+            <Upload aria-hidden="true" className="size-4" />{files.length ? "Change selection" : limit > 1 ? "Choose images" : "Choose image"}
+          </button>
+          {files.length > 0 && <button type="button" className="studio-secondary" onClick={() => { setFiles([]); setError(""); }}>Clear selection</button>}
+        </div>
+        <div role="status" className={muted}>
+          {files.length ? <><p className="font-medium">{files.length} {files.length === 1 ? "image" : "images"} selected</p><ul className="mt-1 space-y-1 break-all">{files.map((file, index) => <li key={`${file.name}-${index}`}>{file.name}</li>)}</ul></> : "No new images selected."}
+        </div>
         {kind !== "character" && !!existing?.image_urls.length && !files.length && !generated.length && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeImages} onChange={e => setRemoveImages(e.target.checked)} />Remove existing images</label>}
         {(kind === "object" || kind === "location") && <div className="flex flex-wrap gap-2">
           <select aria-label="Contact sheet view" className="rounded-lg border border-slate-300 bg-background px-2 text-sm dark:border-slate-700" value={layout} onChange={e => setLayout(e.target.value === "detail" ? "detail" : "overview")}><option value="overview">Overview views</option><option value="detail">Detail views</option></select>
