@@ -30,10 +30,13 @@ const ANIMATION_PRO_CREDIT_COST = 40;
 export const imageCreditCost = (imageModelId?: string | null) =>
   imageModelId === "pro" ? IMAGE_PRO_CREDIT_COST : IMAGE_BASE_CREDIT_COST;
 
-export const sceneImageRates = { base: { frame: 4, reference: 1 }, pro: { frame: 20, reference: 2 } } as const;
+export const sceneImageRates = {
+  base: { textOnlyFrame: 5, frame: 4, reference: 1 },
+  pro: { textOnlyFrame: 20, frame: 20, reference: 2 },
+} as const;
 export const sceneImageCreditCost = (model: string | null | undefined, referenceCount: number) => {
   const rate = sceneImageRates[model === "pro" ? "pro" : "base"];
-  return rate.frame + referenceCount * rate.reference;
+  return referenceCount ? rate.frame + referenceCount * rate.reference : rate.textOnlyFrame;
 };
 
 export const manualSceneSplitCost = (words: number) => 2 * Math.ceil(words / 200);

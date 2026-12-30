@@ -528,7 +528,7 @@ export const SceneCard = ({
   const rewriteCost = scene.generated_image_url && !hasEditedImagePrompt ? PROMPT_REWRITE_CREDIT_COST : 0;
   const frameRate = sceneImageRates[imageModelId === "pro" ? "pro" : "base"];
   const imageActionCost = sceneImageCreditCost(imageModelId, referenceImageCount) + rewriteCost;
-  const imagePriceBreakdown = `${frameRate.frame} credits for the frame${referenceImageCount ? ` + ${referenceImageCount} ${referenceImageCount === 1 ? "reference image" : "reference images"} × ${frameRate.reference}` : " · no reference images"}${rewriteCost ? ` + ${rewriteCost} for rewriting prompts` : ""}`;
+  const imagePriceBreakdown = `${referenceImageCount ? frameRate.frame : frameRate.textOnlyFrame} credits for the frame${referenceImageCount ? ` + ${referenceImageCount} ${referenceImageCount === 1 ? "reference image" : "reference images"} × ${frameRate.reference}` : " · no reference images"}${rewriteCost ? ` + ${rewriteCost} for rewriting prompts` : ""}`;
   const animationActionCost = animationCreditCost(animationModelId);
   const previewColumnClass = `flex min-w-0 flex-col gap-1.5 ${is916 ? "sm:row-span-2 sm:grid sm:grid-rows-subgrid" : ""}`;
   const handleActivePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {

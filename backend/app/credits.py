@@ -31,7 +31,9 @@ IMAGE_PRO_CREDIT_COST = 25
 
 def scene_image_credit_cost(image_model_id: str | None, reference_count: int) -> int:
     """Charge for the actual reference image files sent with a scene render."""
-    return 20 + 2 * reference_count if image_model_id == "pro" else 4 + reference_count
+    if image_model_id == "pro":
+        return 20 + 2 * reference_count
+    return 4 + reference_count if reference_count else 5
 
 # Which project_expence_tracker column a project-scoped spend lands in. Mirrors
 # the p_kind guard inside the add_project_expense() SQL function.

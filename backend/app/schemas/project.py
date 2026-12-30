@@ -83,7 +83,7 @@ class ProjectBatchDeleteRequest(BaseModel):
 class ProjectUpdate(BaseModel):
     """All fields optional — applied via model_dump(exclude_unset=True) in
     projectcrud.py. Deliberately a partial-update shape (unlike StyleTemplateUpdate's
-    full-replace), since rename, script autosave, and the model-tier pickers are
+    full-replace), since rename, script saving, and the model-tier pickers are
     separate UI surfaces that each only ever touch their own subset of fields.
 
     The snapshot_styletemplate_* fields let a user tweak the style template

@@ -24,7 +24,7 @@ const LLM_OPTIONS: { id: LlmModelTier; label: string; description: string }[] = 
 ];
 
 const IMAGE_OPTIONS: { id: ImageModelTier; label: string; description: string; cost: number }[] = [
-  { id: "base", label: "Base", description: `GPT Image 2.6 Flare, low quality. Scene: ${sceneImageRates.base.frame} + ${sceneImageRates.base.reference} per reference image. Thumbnail: ${imageCreditCost("base")} credits.`, cost: sceneImageRates.base.frame },
+  { id: "base", label: "Base", description: `GPT Image 2.6 Flare, low quality. Scene: ${sceneImageRates.base.textOnlyFrame} credits with no reference images; otherwise ${sceneImageRates.base.frame} + ${sceneImageRates.base.reference} per reference image. Thumbnail: ${imageCreditCost("base")} credits.`, cost: sceneImageRates.base.textOnlyFrame },
   { id: "pro", label: "Pro", description: `GPT Image 2.6 Sunburst, high quality. Scene: ${sceneImageRates.pro.frame} + ${sceneImageRates.pro.reference} per reference image. Thumbnail: ${imageCreditCost("pro")} credits.`, cost: sceneImageRates.pro.frame },
 ];
 

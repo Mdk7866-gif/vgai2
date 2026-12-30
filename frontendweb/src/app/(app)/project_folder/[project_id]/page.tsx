@@ -58,7 +58,6 @@ import type {
 
 const BASE_GENERATION_SECONDS_PER_1000_WORDS = 30;
 const MAX_SCRIPT_WORDS = 4000;
-const SCRIPT_AUTOSAVE_DELAY_MS = 600;
 
 // "Generate All Images (Automatic)" pacing — no backend endpoint governs this,
 // it's purely a client-side throttle so a big project doesn't fire 40+ OpenAI
@@ -114,7 +113,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [scriptDraft, setScriptDraft] = useState("");
   const [savingScript, setSavingScript] = useState(false);
   const scriptSaveInFlight = useRef(false);
-  const [failedScriptSave, setFailedScriptSave] = useState<{ draft: string; message: string } | null>(null);
+  const [scriptSaveError, setScriptSaveError] = useState<string | null>(null);
   const [scriptCopied, setScriptCopied] = useState(false);
 
   const [nameEditing, setNameEditing] = useState(false);
@@ -277,11 +276,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const hasStyleTemplate = !!project?.snapshot_styletemplate_name;
   // A lost save response can leave the server with a different script even
   // if the user has since reverted to the last confirmed draft.
-  const scriptDirty = !!project && (scriptDraft !== (project.script ?? "") || failedScriptSave !== null);
-  const scriptSaveError = scriptDirty && failedScriptSave?.draft === scriptDraft ? failedScriptSave.message : null;
-  const scriptSavePending = savingScript || (scriptDirty && scriptWordsOverLimit === 0 && !scriptSaveError);
-  const setupOpen = !scenes.length || !setupCollapsed || !!scriptSaveError || scriptWordsOverLimit > 0;
-  const canSplitScenes = !scriptDirty && !savingScript && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !generatingScenes && !chargingManualScenes && sceneReview?.projectId !== projectId && !bulkImageProgress;
+  const scriptDirty = !!project && (scriptDraft !== (project.script ?? "") || scriptSaveError !== null);
+  const splittingScript = generatingScenes || chargingManualScenes || manualScenesPopupOpen || sceneReview?.projectId === projectId || savingSceneReview;
+  const scriptLocked = savingScript || splittingScript;
+  const canSaveScript = scriptDirty && !scriptLocked && scriptWordsOverLimit === 0;
+  const setupOpen = !scenes.length || !setupCollapsed || scriptDirty;
+  const canSplitScenes = !scriptDirty && !scriptLocked && wordCount > 0 && scriptWordsOverLimit === 0 && hasStyleTemplate && !bulkImageProgress;
 
   // Scenes "Generate All Images (Automatic)" will actually touch — already-
   // generated scenes are skipped, and so are scenes with no image prompt (that
@@ -314,13 +314,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     [project, scenes]
   );
 
-  const saveScript = useCallback(async () => {
-    if (!scriptDirty || scriptWordsOverLimit > 0 || scriptSaveInFlight.current) return;
-    // Blur and the debounce can fire close together. Serialize writes so a
-    // slower response for an older draft cannot overwrite a newer save.
+  const saveScript = async () => {
+    if (!canSaveScript || scriptSaveInFlight.current) return;
     scriptSaveInFlight.current = true;
     setSavingScript(true);
-    setFailedScriptSave(null);
+    setScriptSaveError(null);
     try {
       const res = await authFetch(`/projects/update/${projectId}`, {
         method: "PUT",
@@ -330,18 +328,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       const data: Project = await res.json();
       setProject((prev) => prev ? { ...prev, script: data.script } : prev);
     } catch (err) {
-      setFailedScriptSave({ draft: scriptDraft, message: err instanceof Error ? err.message : "Something went wrong." });
+      setScriptSaveError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       scriptSaveInFlight.current = false;
       setSavingScript(false);
     }
-  }, [projectId, scriptDirty, scriptDraft, scriptWordsOverLimit]);
-
-  useEffect(() => {
-    if (!scriptDirty || scriptWordsOverLimit > 0 || savingScript || scriptSaveError) return;
-    const timer = window.setTimeout(saveScript, SCRIPT_AUTOSAVE_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [saveScript, savingScript, scriptDirty, scriptSaveError, scriptWordsOverLimit]);
+  };
 
   const handleCopyScript = async () => {
     if (!scriptDraft.trim()) return;
@@ -861,7 +853,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             </p>
           </div>
           {scenes.length > 0 && <button type="button" aria-controls="project-setup" aria-expanded={setupOpen}
-            disabled={generatingScenes || chargingManualScenes || scriptSavePending || !!scriptSaveError || scriptWordsOverLimit > 0}
+            disabled={scriptLocked || scriptDirty}
             onClick={() => setSetupCollapsed(setupOpen)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-800 disabled:opacity-60 dark:border-white/15 dark:bg-surface dark:text-brand-200">
             {setupOpen ? "Collapse" : "Edit setup"}<ChevronDown className={`size-4 ${setupOpen ? "rotate-180" : ""}`} />
@@ -891,7 +883,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               {wordCount.toLocaleString()} words
             </span>
           </div>
-          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Changes save automatically (4,000 words maximum). The saved script is not changed by scene splitting.</p>
+          <p id="script-save-help" className="text-xs leading-5 text-slate-500 dark:text-slate-400">Edits aren’t saved until you select Save script (4,000 words maximum). Scene splitting doesn’t change the saved script.</p>
           {scriptWordsOverLimit > 0 && (
             <p role="alert" aria-live="polite" className="text-xs font-medium leading-5 text-red-600 dark:text-red-400">
               Please reduce your script by {scriptWordsOverLimit.toLocaleString()} words. Scripts are limited to 4,000 words.
@@ -902,12 +894,30 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             aria-describedby="script-save-help"
             value={scriptDraft}
             onChange={(e) => setScriptDraft(e.target.value)}
-            onBlur={() => { if (!scriptSaveError) void saveScript(); }}
-            readOnly={generatingScenes || chargingManualScenes || savingSceneReview}
+            readOnly={scriptLocked}
             placeholder="Paste your script here…"
             rows={16}
             className="w-full flex-1 min-h-[320px] px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-400 transition-all resize-none leading-relaxed"
           />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={saveScript} disabled={!canSaveScript}
+              className="inline-flex items-center gap-2 rounded-lg bg-action px-3 py-2 text-sm font-semibold text-action-foreground hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50">
+              {savingScript && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
+              {savingScript ? "Saving…" : scriptSaveError ? "Retry save" : "Save script"}
+            </button>
+            {scriptDirty && !scriptSaveError && !savingScript && (
+              <button type="button" onClick={() => setScriptDraft(project.script ?? "")} disabled={scriptLocked}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:underline disabled:opacity-50 dark:text-slate-300">
+                Discard edits
+              </button>
+            )}
+            <span role="status" className="text-xs text-slate-600 dark:text-slate-300">
+              {savingScript ? "Saving your script…" : scriptSaveError ? "" : scriptDirty ? "Unsaved edits. Save before splitting." : "No unsaved edits."}
+            </span>
+          </div>
+          {scriptSaveError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">Couldn&apos;t confirm the save. {scriptSaveError}</p>
+          )}
         </div>
 
         <div className="lg:w-64 flex-shrink-0 flex flex-col gap-2.5">
@@ -967,7 +977,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           aria-describedby="scene-script-format-help"
           value={scriptFormat}
           onChange={(event) => setSplitFormat({ projectId, format: event.target.value === "dialogue" ? "dialogue" : "narration" })}
-          disabled={generatingScenes || chargingManualScenes || manualScenesPopupOpen || sceneReview?.projectId === projectId || savingSceneReview}
+          disabled={splittingScript}
           className="max-w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-border dark:bg-surface dark:text-slate-100"
         >
           <option value="narration">Narration — keep every word</option>
@@ -1028,22 +1038,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <p className="basis-full text-xs text-slate-500 dark:text-slate-400">
           If an AI breakdown needs review, you pay for the draft even if you discard it. Confirming that draft costs nothing extra.
         </p>
-        <div role="status" className="basis-full empty:hidden">
-          {scriptSavePending && (
-            <p className="flex items-center gap-2 text-sm text-brand-700 dark:text-brand-300">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              Saving your script… You can generate scenes once it&apos;s saved.
-            </p>
-          )}
-          {scriptSaveError && (
-            <div className="flex flex-wrap items-center gap-2 text-sm text-red-600 dark:text-red-400">
-              <span>Couldn&apos;t save your script. {scriptSaveError}</span>
-              <button type="button" onClick={saveScript} className="font-semibold underline cursor-pointer">
-                Retry save
-              </button>
-            </div>
-          )}
-        </div>
       </div>
 
         </div>

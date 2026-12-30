@@ -50,14 +50,14 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not a problem with your vgAI2 login", raised.exception.detail)
         self.assertNotIn("private fixture", raised.exception.detail)
         mocks["reserve_project_credits"].assert_called_once()
-        mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", 4)
+        mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", 5)
         mocks["_finish_generation"].assert_called_once_with("scene", "image", "token", {"image_status": "failed"})
         mocks["upload_image_bytes"].assert_not_called()
         mocks["delete_media"].assert_not_awaited()
 
     async def test_scene_and_thumbnail_reserve_and_refund_selected_tier(self):
         for tier, zero_ref_price, thumbnail_price, model, quality in (
-            ("base", 4, 5, route.OPENAI_IMAGE_BASE_MODEL, "low"),
+            ("base", 5, 5, route.OPENAI_IMAGE_BASE_MODEL, "low"),
             ("pro", 20, 25, route.OPENAI_IMAGE_PRO_MODEL, "high"),
         ):
             for thumbnail in (False, True):
@@ -101,7 +101,7 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.scene.involved_characters[0].name, "Mara")
 
     async def test_scene_charges_for_each_file_in_a_gallery_and_not_for_text_only_links(self):
-        for tier, prices in (("base", [4, 5, 6, 7]), ("pro", [20, 22, 24, 26])):
+        for tier, prices in (("base", [5, 5, 6, 7]), ("pro", [20, 22, 24, 26])):
             for count, price in enumerate(prices):
                 with self.subTest(tier=tier, count=count):
                     mocks = self.route_mocks()
@@ -117,6 +117,17 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(mocks["reserve_project_credits"].call_args.args[4], price)
                     self.assertEqual(provider.await_args.args[1], urls)
                     mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", price)
+
+    async def test_old_base_text_only_quote_is_rejected_before_reserving_credits(self):
+        mocks = self.route_mocks()
+        provider = AsyncMock()
+        with patch.multiple(route, **mocks, _generate_image_bytes=provider), self.assertRaises(HTTPException) as caught:
+            await self.run_route(max_credits=4)
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertIn("5 credits", caught.exception.detail)
+        mocks["reserve_project_credits"].assert_not_called()
+        mocks["_start_generation"].assert_not_called()
+        provider.assert_not_awaited()
 
     async def test_stale_quote_is_rejected_before_either_render_or_rewrite(self):
         payload = GenerateSceneImageRequest(scene_id="scene", max_credits=25)
