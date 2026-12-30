@@ -24,9 +24,14 @@ from fastapi import HTTPException
 
 from app.supabase import supabase
 
-# All in-app image generation, including Base-only previews in the library.
+# Flat image prices for thumbnails and library assets, not scene frames.
 IMAGE_BASE_CREDIT_COST = 5
 IMAGE_PRO_CREDIT_COST = 25
+
+
+def scene_image_credit_cost(image_model_id: str | None, reference_count: int) -> int:
+    """Charge for the actual reference image files sent with a scene render."""
+    return 20 + 2 * reference_count if image_model_id == "pro" else 4 + reference_count
 
 # Which project_expence_tracker column a project-scoped spend lands in. Mirrors
 # the p_kind guard inside the add_project_expense() SQL function.

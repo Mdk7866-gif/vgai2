@@ -45,7 +45,7 @@ export async function buildProjectZips(name: string, assets: { sheet: BundleShee
   let sheets: BundleSheet[] = [];
   let size = 0;
   const finish = () => {
-    zip.addFile("manifest.json", encoder.encode(JSON.stringify({ format: "vgai2-library", version: 1, sheets }, null, 2)));
+    if (sheets.length) zip.addFile("manifest.json", encoder.encode(JSON.stringify({ format: "vgai2-library", version: 1, sheets }, null, 2)));
     if (context) {
       zip.addFile("project_context.txt", encoder.encode(context.text));
       zip.addFile("ai_instructions.txt", encoder.encode(context.instructions));
@@ -61,7 +61,7 @@ export async function buildProjectZips(name: string, assets: { sheet: BundleShee
     files.forEach(file => zip.addFile(file.path, file.bytes));
     sheets.push(row); size += byteCount; progress?.(i + 1);
   }
-  if (sheets.length) finish();
+  if (sheets.length || (context && parts.length === 0)) finish();
   return parts.map((part, i) => new File([part], `${slug(name)}${parts.length > 1 ? `-part-${i + 1}` : ""}.vgai2.zip`, { type: "application/zip" }));
 }
 

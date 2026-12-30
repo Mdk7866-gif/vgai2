@@ -1,19 +1,17 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { Check, ClipboardList, Copy, ImageIcon, Loader2, Sparkles, Users, X } from "lucide-react";
+import { Check, ClipboardList, Copy, ImageIcon, Loader2, Sparkles, X } from "lucide-react";
 import { authFetch } from "@/lib/api";
+import { manualSceneSplitCost } from "@/lib/credits";
 import { copyImagesToClipboard } from "@/lib/download";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
 import type { Project, ProjectCharacter } from "@/types/project";
 import type { GenerateScenesResponse, SceneScriptFormat, SceneSplitResult, SceneSplitReview } from "@/types/scene";
-
-// Mirrors app/routes/project/scenesplitcommon.py — 1 credit per 200 script
-// words. The backend charges before this popup opens; this is display-only.
-const WORDS_PER_CREDIT_MANUAL = 200;
 
 const countWords = (text: string) => {
   const trimmed = text.trim();
@@ -235,8 +233,8 @@ ${charactersBrief}
 Video context (not narration):
 ${project.folder_context || "None"}
 
-Object and location sheets:
-${visualSheets.map(s => `${s.kind}: ${s.name} — ${s.description}`).join("\n") || "None"}
+Object and location sheets (several images of one sheet are different views of the same asset):
+${visualSheets.map(s => `${s.kind}: ${s.name} — ${s.description}${s.image_urls.length ? ` (${s.image_urls.length} optional reference ${s.image_urls.length === 1 ? "image" : "images"})` : ""}`).join("\n") || "None"}
 
 Full script:
 ${project.script ?? ""}
@@ -264,9 +262,20 @@ export const GenerateScenesManualPopUp = ({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [review, setReview] = useState<SceneSplitReview | null>(null);
+  const titleId = useId();
+  const focusRef = useDialogFocus(isOpen, handleClose);
+  const groups = [
+    { name: "Characters", images: projectCharacters.filter(c => c.snapshot_character_sheet_url).map(c => ({ id: `character-${c.id}`, label: c.snapshot_name, url: c.snapshot_character_sheet_url })) },
+    ...(["object", "location"] as const).map(kind => ({
+      name: kind === "object" ? "Objects" : "Locations",
+      images: visualSheets.filter(sheet => sheet.kind === kind).flatMap(sheet => sheet.image_urls.map((url, index) => ({
+        id: `${kind}-${sheet.id}-${index}`, url, label: `${sheet.name} · image ${index + 1} of ${sheet.image_urls.length}`,
+      }))),
+    })),
+  ].filter(group => group.images.length);
 
   const prompt = useMemo(() => buildManualPrompt(project, projectCharacters, scriptFormat, visualSheets), [project, projectCharacters, scriptFormat, visualSheets]);
-  const cost = Math.ceil(countWords(project.script ?? "") / WORDS_PER_CREDIT_MANUAL) || 0;
+  const cost = manualSceneSplitCost(countWords(project.script ?? ""));
 
   const handleCopyPrompt = async () => {
     setError(null);
@@ -279,28 +288,30 @@ export const GenerateScenesManualPopUp = ({
     }
   };
 
-  const handleCopyImage = async (character: ProjectCharacter) => {
+  const handleCopyImage = async (image: { id: string; label: string; url: string }) => {
     setError(null);
-    setCopyingImageId(character.id);
+    setCopiedImageId(null);
+    setCopyingImageId(image.id);
     try {
-      await copyImagesToClipboard([character.snapshot_character_sheet_url]);
-      setCopiedImageId(character.id);
-      setTimeout(() => setCopiedImageId(null), 1500);
+      await copyImagesToClipboard([image.url]);
+      setCopiedImageId(image.id);
     } catch {
-      setError(`Couldn't copy ${character.snapshot_name}'s image — your browser may not support copying images.`);
+      setError(`Couldn't copy ${image.label}. Open the image in a new tab or try another browser.`);
     } finally {
       setCopyingImageId(null);
     }
   };
 
-  const handleClose = () => {
+  function handleClose() {
     if (generating) return;
+    setCopied(false);
+    setCopiedImageId(null);
     setRawResponse("");
     setError(null);
     setNotice(null);
     setReview(null);
     onClose();
-  };
+  }
 
   const handleGenerate = async () => {
     if (!rawResponse.trim() || generating) return;
@@ -361,13 +372,13 @@ export const GenerateScenesManualPopUp = ({
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="absolute inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-md" onClick={handleClose} />
 
-      <div className="relative w-full sm:max-w-2xl overflow-hidden rounded-t-3xl sm:rounded-3xl bg-white dark:bg-surface shadow-2xl dark:shadow-slate-950/80 ring-1 ring-slate-200/80 dark:ring-border max-h-[90vh] flex flex-col">
+      <div ref={focusRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative w-full sm:max-w-2xl overflow-hidden rounded-t-3xl sm:rounded-3xl bg-white dark:bg-surface shadow-2xl dark:shadow-slate-950/80 ring-1 ring-slate-200/80 dark:ring-border max-h-[90vh] flex flex-col">
         <div className="px-6 py-5 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 flex-shrink-0 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <ClipboardList className="w-4.5 h-4.5" />
             </div>
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Generate Scenes (Manual)</h2>
+            <h2 id={titleId} className="text-lg font-semibold text-slate-900 dark:text-white">Generate Scenes (Manual)</h2>
           </div>
           <button
             onClick={handleClose}
@@ -396,68 +407,20 @@ export const GenerateScenesManualPopUp = ({
             </button>
           </div>
 
-          {projectCharacters.length > 0 && (
-            <div>
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">
-                <Users className="w-3.5 h-3.5" />
-                Characters included in this prompt
-              </h3>
-              <p className="text-[12px] text-slate-400 dark:text-slate-500 mb-2.5">
-                Add these optional visual references to the same message as the prompt, not as a separate chat turn.
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {projectCharacters.map((c) => (
-                  <div
-                    key={c.id}
-                    className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleCopyImage(c)}
-                      disabled={copyingImageId === c.id}
-                      aria-label={`Copy ${c.snapshot_name}'s sheet image to your clipboard`}
-                      className="relative block w-full aspect-video bg-slate-100 dark:bg-slate-900 cursor-pointer disabled:cursor-wait"
-                    >
-                      <Image
-                        src={c.snapshot_character_sheet_url}
-                        alt={c.snapshot_name}
-                        fill
-                        unoptimized
-                        className="object-cover"
-                      />
-                      <span
-                        className={`absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold text-white transition-colors ${
-                          copiedImageId === c.id ? "bg-emerald-600/90" : "bg-black/60 hover:bg-black/75"
-                        }`}
-                      >
-                        {copyingImageId === c.id ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            Copying…
-                          </>
-                        ) : copiedImageId === c.id ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            Copied!
-                          </>
-                        ) : (
-                          <>
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            Click to copy image
-                          </>
-                        )}
-                      </span>
-                    </button>
-                    <div className="px-2.5 py-2 bg-white dark:bg-surface">
-                      <p className="text-[13px] font-medium text-slate-900 dark:text-slate-100 truncate">
-                        {c.snapshot_name}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {!!groups.length && <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-400">Paste the prompt first, then copy and paste each optional image into the same message. Include the asset name with each attachment so the AI knows which reference it shows.</p>
+            {groups.map(group => <section key={group.name} aria-label={group.name} className="space-y-2">
+              <h3 className="text-sm font-semibold">{group.name} · {group.images.length} {group.images.length === 1 ? "image" : "images"}</h3>
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">{group.images.map(image => <li key={image.id} className="min-w-0 space-y-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+                <a href={image.url} target="_blank" rel="noreferrer" className="relative block aspect-video overflow-hidden rounded bg-slate-100 dark:bg-slate-900"><Image src={image.url} alt={image.label} fill unoptimized sizes="(max-width: 640px) 44vw, 200px" className="object-contain" /></a>
+                <p className="break-words text-xs font-medium">{image.label}</p>
+                <button type="button" className="studio-secondary w-full" disabled={copyingImageId !== null} aria-label={`${copiedImageId === image.id ? "Copied" : "Copy"} ${image.label}`} onClick={() => void handleCopyImage(image)}>
+                  {copiedImageId === image.id ? <><Check aria-hidden="true" className="size-4 text-emerald-600 dark:text-emerald-300" />Copied</> : <><ImageIcon aria-hidden="true" className="size-4" />{copyingImageId === image.id ? "Copying…" : "Copy image"}</>}
+                </button>
+              </li>)}</ul>
+            </section>)}
+            <p className="sr-only" role="status">{groups.flatMap(group => group.images).find(image => image.id === copiedImageId)?.label ? "Reference image copied." : ""}</p>
+          </div>}
 
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">

@@ -16,6 +16,7 @@ from app.routes.project.generatedscenecard import (
 )
 from app.routes.project.imagegeneration import (
     CANCELLED_STATUS,
+    _check_image_quote,
     _generate_image_bytes,
     _image_size_for,
     _model_quality_and_cost,
@@ -200,6 +201,9 @@ async def regenerate_scene_image(
     characters = scene_character_sheets(project["id"], scene["id"])
     sheets = scene_visual_sheets(project["id"], scene["id"])
     reference_names = [f"character {row['snapshot_name']}" for row in characters] + [f"{row['kind']} {row['name']}" for row in sheets]
+    reference_context, reference_urls = visual_prompt("", [], sheets, characters=characters)
+    image_model, quality, image_cost = _model_quality_and_cost(project["image_model_id"], len(reference_urls))
+    _check_image_quote(payload.max_credits, REWRITE_CREDIT_COST + image_cost)
 
     # Step 1: rewrite both prompts.
     new_balance = reserve_project_credits(
@@ -244,8 +248,7 @@ async def regenerate_scene_image(
 
     # Step 2: generate the image from the rewritten prompt -- same
     # reserve/refund/generation-token/cleanup shape as generate_scene_image.
-    image_model, quality, image_cost = _model_quality_and_cost(project["image_model_id"])
-    new_image_prompt, reference_urls = visual_prompt(new_image_prompt, [], sheets, characters=characters)
+    new_image_prompt += reference_context
     size = _image_size_for(project.get("snapshot_styletemplate_image_aspect_ratio"))
     previous_image_url = scene.get("generated_image_url")
 

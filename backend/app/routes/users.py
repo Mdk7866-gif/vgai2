@@ -24,7 +24,7 @@ async def sync_user(current_user: SupabaseUser = Depends(get_current_user)):
     """Ensures a `users` row exists for the authenticated Supabase user.
 
     Called by the frontend right after login. Safe to call repeatedly: a new
-    account receives its 20-credit welcome bonus exactly once, atomically with
+    account receives its 30-credit welcome bonus exactly once, atomically with
     creating its row; returning users are left untouched.
     """
     existing = (

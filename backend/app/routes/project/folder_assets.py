@@ -19,7 +19,7 @@ from app.schemas.styletemplate import StyleTemplateCreate
 from app.supabase import supabase
 
 Kind = Literal["character", "style", "object", "location"]
-IMAGE_LIMITS = {"character": 1, "style": 4, "object": 2, "location": 2}
+IMAGE_LIMITS = {"character": 1, "style": 4, "object": 3, "location": 3}
 STYLE_FIELDS = ("image_prompt", "animation_prompt", "image_aspect_ratio", "video_aspect_ratio", "scene_density",
                 "best_for", "youtube_title_description_tags_prompt", "youtube_thumbnail_image_prompt")
 router = APIRouter(prefix="/folders/{folder_id}/assets", tags=["folder assets"])
@@ -179,6 +179,10 @@ async def _form(kind: Kind, payload: str, uploads: list[UploadFile]) -> tuple[di
     except (ValueError, TypeError) as exc:
         message = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
         raise HTTPException(422, message) from exc
+    return fields, await read_asset_images(kind, uploads)
+
+
+async def read_asset_images(kind: Kind, uploads: list[UploadFile]) -> list[bytes]:
     if len(uploads) > IMAGE_LIMITS[kind]:
         raise HTTPException(422, f"Use at most {IMAGE_LIMITS[kind]} images for this asset.")
     images = []
@@ -187,7 +191,7 @@ async def _form(kind: Kind, payload: str, uploads: list[UploadFile]) -> tuple[di
         if len(data) > MAX_IMAGE_BYTES or not _image_mime(data):
             raise HTTPException(422, "Each image must be a PNG, JPEG or WebP up to 10 MB.")
         images.append(data)
-    return fields, images
+    return images
 
 
 @router.post("/{kind}")

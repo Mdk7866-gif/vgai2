@@ -46,7 +46,8 @@ class StudioHelpTests(unittest.TestCase):
         prompt = self.invoke.call_args.args[0][0].content
         self.assertIn("Project folders.", prompt)
         self.assertIn("creates independent assets and images", prompt)
-        self.assertIn("puts the saved context", prompt)
+        self.assertIn("ZIP contains the saved context", prompt)
+        self.assertIn("Copy image or Download image for the start frame", prompt)
         self.assertIn("Delete project and all contents", prompt)
         self.assertNotIn("choose or create another folder to move them", prompt)
 

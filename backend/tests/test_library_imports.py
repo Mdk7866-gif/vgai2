@@ -43,6 +43,19 @@ class LibraryBundleTests(unittest.TestCase):
         self.assertEqual(rows[1].fields["data"]["image_prompt"], "Soft shadows")
         self.assertEqual(rows[2].images, [])
 
+    def test_object_and_location_zip_galleries_accept_three_images_but_not_four(self):
+        paths = [IMAGE, "images/side.png", "images/detail.png", "images/extra.png"]
+        archive_images = {path: PNG + bytes([index]) for index, path in enumerate(paths[1:])}
+        for kind in ("object", "location"):
+            with self.subTest(kind=kind):
+                fixture = {**LOCATION, "kind": kind, "images": paths[:3]}
+                rows, issues = imports._parse(bundle([fixture], archive_images), kind)
+                self.assertFalse(issues)
+                self.assertEqual(rows[0].images, [PNG, archive_images[paths[1]], archive_images[paths[2]]])
+                rows, issues = imports._parse(bundle([{**fixture, "images": paths}], archive_images), kind)
+                self.assertFalse(rows)
+                self.assertEqual([issue["index"] for issue in issues], [0])
+
     def test_scoped_import_skips_other_types_and_invalid_images(self):
         rows, issues = imports._parse(bundle([CHARACTER, LOCATION, {**LOCATION, "images": ["images/missing.png"]}]), "location")
         self.assertEqual(list(rows), [1])

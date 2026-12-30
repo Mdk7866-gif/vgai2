@@ -40,12 +40,9 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
   const [parts, setParts] = useState<File[]>([]);
   const [copying, setCopying] = useState(false);
   const [copiedAssets, setCopiedAssets] = useState<ProjectAsset[]>([]);
-  const [showContext, setShowContext] = useState(false);
-  const [copiedBrief, setCopiedBrief] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const projectContext = `${folder.name}\n\n${folder.context || "(No project context saved yet.)"}`;
-  const brief = `${AI_CONTEXT}\n\n## Current project\n${projectContext}\n\n## Current assets (text only; get actual images and paths from the exported ZIP)\n${JSON.stringify(assets.map(asset => ({ ...assetAsSheet(asset, true), inherited_by_new_videos: asset.is_default })), null, 2)}`;
   async function save(event: FormEvent) {
     event.preventDefault();
     if (saving || context === folder.context) return;
@@ -54,13 +51,8 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
     catch (err) { setError(errorText(err)); }
     finally { setSaving(false); }
   }
-  async function copy() {
-    setError(""); setNotice(""); setCopiedBrief(null);
-    try { await navigator.clipboard.writeText(brief); setCopiedBrief(brief); setNotice("AI context copied. Paste it into your AI chat."); }
-    catch { setShowContext(true); }
-  }
   async function exportAll() {
-    if (exportStatus || !assets.length) return;
+    if (exportStatus) return;
     setExportStatus(`Preparing 0 of ${assets.length} assets…`); setError(""); setParts([]);
     try {
       const files = await buildProjectZips(folder.name, assets.map(asset => ({ sheet: assetAsSheet(asset, true), urls: asset.image_urls })),
@@ -77,15 +69,17 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
       <textarea className={field} aria-label="Project context" rows={4} maxLength={12000} value={context} onChange={e => setContext(e.target.value)} placeholder="E.g. Hindi moral stories for children, set in one recurring village." />
       <button type="submit" className="studio-primary" disabled={saving || context === folder.context}>{saving ? "Saving…" : "Save context"}</button>
     </form>
-    <section className={`${panel} space-y-3`}><div><h2 className="text-lg font-semibold">Create with external AI</h2><p className={muted}>Paste the project brief into ChatGPT or Gemini. Export a ZIP when the assistant needs the actual reference images. Import the finished assets here.</p></div>
+    <section className={`${panel} space-y-3`}><div><h2 className="text-lg font-semibold">Create with external AI</h2><p className={muted}>Download the ZIP and attach it to ChatGPT, Gemini, Grok, or another tool that supports ZIP uploads. It includes the saved project context, AI instructions, and asset details and images. If the tool can’t open ZIPs, extract it and attach the files separately.</p></div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="studio-primary" onClick={() => void copy()}>{copiedBrief === brief ? <><CircleCheck aria-hidden="true" className="size-4 rounded-full bg-emerald-100 text-emerald-800" />AI context copied</> : <><Copy aria-hidden="true" className="size-4" />Copy AI context</>}</button>
-        <button type="button" className="studio-secondary" disabled={!assets.length || !!exportStatus} onClick={() => void exportAll()}><Download className="size-4" />{exportStatus ? "Preparing export…" : "Export asset library"}</button>
-        <LibraryImportButton folderId={folder.id} onImported={merge} />
+        <button type="button" className="studio-primary" disabled={!!exportStatus} onClick={() => void exportAll()}><Download className="size-4" />{exportStatus ? "Preparing export…" : "Export asset library"}</button>
       </div>
-      <p className={`flex flex-wrap items-center gap-1.5 ${muted}`}><CreditCoinIcon className="size-4 shrink-0" />2 credits per saved asset. Unchanged assets are skipped.</p>
       {exportStatus && <StudioLoading title={exportStatus} detail="We’re collecting the references for your ZIP." />}
       {!!parts.length && <div className="space-y-2"><p className={muted}>This library was split into smaller ZIPs. Download each part.</p><div className="flex flex-wrap gap-2">{parts.map((file, i) => <button key={file.name} type="button" className="studio-secondary" onClick={() => downloadLibraryZip(file)}><Download className="size-4" />Part {i + 1} of {parts.length}</button>)}</div></div>}
+    </section>
+    <section className={`${panel} space-y-3`}>
+      <div><h2 className="text-lg font-semibold">Import finished assets</h2><p className={muted}>Review the ZIP before saving any assets.</p></div>
+      <LibraryImportButton folderId={folder.id} onImported={merge} />
+      <p className={`flex flex-wrap items-center gap-1.5 ${muted}`}><CreditCoinIcon className="size-4 shrink-0" />2 credits per saved asset. Unchanged assets are skipped.</p>
     </section>
     <section className={`${panel} space-y-3`}>
       <div><h2 className="text-lg font-semibold">Reuse another project’s assets</h2><p className={muted}>Copy the assets you need without linking the two projects. Copying is free.</p></div>
@@ -98,7 +92,6 @@ export function ProjectAssetOverview({ folder, assets, merge, openTab }: Props &
       </>}
     </section>
     {notice && <p role="status" className={muted}>{notice}</p>}{error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-    {showContext && <StudioContextDialog title="Project AI context" text={brief} images={[]} libraryMode close={() => setShowContext(false)} />}
     {copying && <CopyAssets folder={folder} close={() => setCopying(false)} onCopied={rows => { merge(rows); setCopiedAssets(rows); }} />}
   </div>;
 }

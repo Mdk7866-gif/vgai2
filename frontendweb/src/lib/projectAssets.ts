@@ -18,7 +18,7 @@ export type ProjectAsset = {
 };
 export const assetTabs = { character: "Characters", style: "Style templates", object: "Objects", location: "Locations" } as const;
 export const assetKinds = Object.keys(assetTabs) as LibraryKind[];
-export const imageLimits = { character: 1, style: 4, object: 2, location: 2 };
+export const imageLimits = { character: 1, style: 4, object: 3, location: 3 };
 export const assetEndpoint = (folder: string) => `/folders/${folder}/assets`;
 export const assetAsSheet = (asset: ProjectAsset, includeId = false): BundleSheet => ({
   ...asset.data, kind: asset.kind, name: asset.name, description: asset.description, ...(includeId ? { asset_id: asset.id } : {}),

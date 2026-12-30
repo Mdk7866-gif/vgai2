@@ -124,6 +124,7 @@ class GenerateScenesResponse(BaseModel):
 class GenerateSceneImageRequest(BaseModel):
     scene_id: str
     sync_animation: bool = False
+    max_credits: int | None = Field(default=None, ge=0)
 
 
 class GenerateSceneImageResponse(BaseModel):

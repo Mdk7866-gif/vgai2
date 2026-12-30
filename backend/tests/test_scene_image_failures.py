@@ -7,7 +7,8 @@ from fastapi import HTTPException
 from openai import APIStatusError
 
 from app.routes.project import imagegeneration as route
-from app.schemas.scene import GenerateSceneImageRequest, GenerateThumbnailRequest
+from app.routes.project import imageregeneration as regenerate
+from app.schemas.scene import GenerateImagesManualRequest, GenerateSceneImageRequest, GenerateThumbnailRequest
 
 REFERENCE = "https://example.test/character.jpg"
 PREVIOUS = "https://example.test/old.png"
@@ -49,18 +50,19 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not a problem with your vgAI2 login", raised.exception.detail)
         self.assertNotIn("private fixture", raised.exception.detail)
         mocks["reserve_project_credits"].assert_called_once()
-        mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", route.IMAGE_BASE_CREDIT_COST)
+        mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", 4)
         mocks["_finish_generation"].assert_called_once_with("scene", "image", "token", {"image_status": "failed"})
         mocks["upload_image_bytes"].assert_not_called()
         mocks["delete_media"].assert_not_awaited()
 
     async def test_scene_and_thumbnail_reserve_and_refund_selected_tier(self):
-        for tier, price, model, quality in (
-            ("base", 5, route.OPENAI_IMAGE_BASE_MODEL, "low"),
-            ("pro", 25, route.OPENAI_IMAGE_PRO_MODEL, "high"),
+        for tier, zero_ref_price, thumbnail_price, model, quality in (
+            ("base", 4, 5, route.OPENAI_IMAGE_BASE_MODEL, "low"),
+            ("pro", 20, 25, route.OPENAI_IMAGE_PRO_MODEL, "high"),
         ):
             for thumbnail in (False, True):
                 with self.subTest(tier=tier, thumbnail=thumbnail):
+                    price = thumbnail_price if thumbnail else zero_ref_price
                     mocks = self.route_mocks()
                     mocks["_get_owned_project"].return_value.update(image_model_id=tier, thumbnail_prompt="Paint a room")
                     generate = AsyncMock(side_effect=HTTPException(status_code=502))
@@ -94,7 +96,64 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
         for label in ("Character Mara (reference images: 1)", "object Brass Key (reference images: 2)", "location Front Gate (reference images: 3)"):
             self.assertIn(label, edit.await_args.kwargs["prompt"])
         generate.assert_not_awaited()
+        self.assertEqual(response.credits_spent, 7)
+        self.assertEqual(mocks["reserve_project_credits"].call_args.args[4], 7)
         self.assertEqual(response.scene.involved_characters[0].name, "Mara")
+
+    async def test_scene_charges_for_each_file_in_a_gallery_and_not_for_text_only_links(self):
+        for tier, prices in (("base", [4, 5, 6, 7]), ("pro", [20, 22, 24, 26])):
+            for count, price in enumerate(prices):
+                with self.subTest(tier=tier, count=count):
+                    mocks = self.route_mocks()
+                    mocks["_get_owned_project"].return_value["image_model_id"] = tier
+                    urls = [f"https://example.test/room-{i}.png" for i in range(count)]
+                    mocks["scene_visual_sheets"].return_value = [
+                        {"kind": "location", "name": "Room", "description": "Three angles", "image_urls": urls},
+                        {"kind": "object", "name": "Key", "description": "Text only", "image_urls": []},
+                    ]
+                    provider = AsyncMock(side_effect=HTTPException(502))
+                    with patch.multiple(route, **mocks, _generate_image_bytes=provider), self.assertRaises(HTTPException):
+                        await self.run_route(max_credits=price)
+                    self.assertEqual(mocks["reserve_project_credits"].call_args.args[4], price)
+                    self.assertEqual(provider.await_args.args[1], urls)
+                    mocks["refund_project_credits"].assert_called_once_with("user", "project", "Fixture", "image", price)
+
+    async def test_stale_quote_is_rejected_before_either_render_or_rewrite(self):
+        payload = GenerateSceneImageRequest(scene_id="scene", max_credits=25)
+        for endpoint, handler in ((route, route.generate_scene_image), (regenerate, regenerate.regenerate_scene_image)):
+            with self.subTest(endpoint=endpoint.__name__):
+                mocks = self.route_mocks()
+                mocks["_get_owned_project"].return_value["image_model_id"] = "pro"
+                mocks["_get_owned_scene"].return_value["image_status"] = "completed"
+                mocks["scene_visual_sheets"].return_value = [
+                    {"kind": "location", "name": "Room", "description": "Three angles", "image_urls": ["one", "two", "three"]},
+                ]
+                patches = {key: mocks[key] for key in ("_get_owned_project", "_get_owned_scene", "scene_visual_sheets",
+                           "scene_character_sheets", "reserve_project_credits", "_start_generation")}
+                with patch.multiple(endpoint, **patches), self.assertRaises(HTTPException) as caught:
+                    await handler(payload, Mock(), SimpleNamespace(id="user"))
+                self.assertEqual(caught.exception.status_code, 409)
+                self.assertIn("27 credits" if endpoint is regenerate else "26 credits", caught.exception.detail)
+                mocks["reserve_project_credits"].assert_not_called()
+                mocks["_start_generation"].assert_not_called()
+
+    async def test_manual_image_unlock_doubles_the_old_rounded_price_without_changing_the_key(self):
+        for count, cost in ((1, 2), (5, 2), (6, 4)):
+            with self.subTest(count=count):
+                db = Mock()
+                db.table.return_value.select.return_value.eq.return_value.order.return_value.execute.return_value.data = []
+                scenes = [{"scene_number": i + 1, "scene_image_prompt": "Frame", "scene_characters": [], "scene_visual_sheets": []} for i in range(count)]
+                table = Mock()
+                table.select.return_value.eq.return_value.order.return_value.execute.return_value.data = scenes
+                db.table.side_effect = lambda name: table if name == "scenes" else db.table.return_value
+                with patch.multiple(route, supabase=db, _get_owned_project=Mock(return_value={"id": "project"})), patch.object(
+                    route, "unlock", return_value={"credits_spent": 0, "credits_remaining": 2},
+                ) as unlock:
+                    result = await route.generate_images_manual(GenerateImagesManualRequest(project_id="project"), SimpleNamespace(id="user"))
+                self.assertEqual(result.credits_spent, 0)
+                self.assertEqual(unlock.call_args.args[:3], ("user", "project", "image"))
+                self.assertEqual(unlock.call_args.args[4], cost)
+                self.assertEqual(route.json.loads(unlock.call_args.args[3]), [scenes, [], []])
 
     async def test_stale_render_deletes_only_its_own_upload_and_is_not_refunded(self):
         mocks = self.route_mocks()
@@ -124,6 +183,6 @@ class SceneImageFailureTests(unittest.IsolatedAsyncioTestCase):
         )
 
     @staticmethod
-    async def run_route():
+    async def run_route(max_credits=None):
         request = Mock(is_disconnected=AsyncMock(return_value=False))
-        return await route.generate_scene_image(GenerateSceneImageRequest(scene_id="scene"), request, SimpleNamespace(id="user"))
+        return await route.generate_scene_image(GenerateSceneImageRequest(scene_id="scene", max_credits=max_credits), request, SimpleNamespace(id="user"))

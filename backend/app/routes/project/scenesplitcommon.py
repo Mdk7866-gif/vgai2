@@ -21,17 +21,21 @@ from app.config import settings
 from app.schemas.scene import SceneNarrationCheck, SceneScriptFormat, SceneSplitReview
 from app.supabase import supabase
 
-# Manual splitting is 1 credit per 200 script words. Automatic Base costs 2x
-# the manual rate (1 credit per 100 words); Automatic Pro costs exactly 3x the
-# Base credit cost. Keep the frontend mirrors in sync.
-WORDS_PER_CREDIT_MANUAL = 200
-WORDS_PER_CREDIT_AUTO_BASE = WORDS_PER_CREDIT_MANUAL // 2
+# Double the previous rounded quotes, not their per-word rates. This also
+# doubles the minimum. Keep the frontend mirrors in lib/credits.ts in sync.
+WORDS_PER_MANUAL_BLOCK = 200
+WORDS_PER_AUTOMATIC_BLOCK = 100
+SCENE_SPLIT_CREDITS_PER_BLOCK = 2
 AUTOMATIC_PRO_COST_MULTIPLIER = 3
+
+
+def manual_scene_split_cost(word_count: int) -> int:
+    return SCENE_SPLIT_CREDITS_PER_BLOCK * math.ceil(word_count / WORDS_PER_MANUAL_BLOCK)
 
 
 def automatic_scene_split_cost(word_count: int, llm_model_id: str | None) -> int:
     """Returns the authoritative tier-aware automatic scene-splitting cost."""
-    base_cost = math.ceil(word_count / WORDS_PER_CREDIT_AUTO_BASE)
+    base_cost = SCENE_SPLIT_CREDITS_PER_BLOCK * math.ceil(word_count / WORDS_PER_AUTOMATIC_BLOCK)
     return base_cost * AUTOMATIC_PRO_COST_MULTIPLIER if llm_model_id == "pro" else base_cost
 
 

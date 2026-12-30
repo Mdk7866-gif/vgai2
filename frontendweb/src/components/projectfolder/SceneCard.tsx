@@ -17,26 +17,31 @@ import {
 } from "lucide-react";
 import { authFetch } from "@/lib/api";
 import CreditCoinIcon from "@/components/CreditCoinIcon";
-import { PROMPT_REWRITE_CREDIT_COST, animationCreditCost, imageCreditCost } from "@/lib/credits";
-import { AssetUnavailableError, downloadAsset, getFileExtension } from "@/lib/download";
+import { PROMPT_REWRITE_CREDIT_COST, animationCreditCost, sceneImageCreditCost, sceneImageRates } from "@/lib/credits";
+import { AssetUnavailableError, copyImagesToClipboard, downloadAsset, getFileExtension } from "@/lib/download";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import AlertMessagePopUp from "@/components/AlertMessagePopUp";
 import ConformationMessagePopUp from "@/components/ConformationMessagePopUp";
 import ImageZoomPopUp from "@/components/ImageZoomPopUp";
 import VideoPlayingCardPopUp from "@/components/VideoPlayingCardPopUp";
 import SceneReferences, { type VideoReferences } from "./SceneReferences";
-import type { Scene } from "@/types/scene";
+import type { InvolvedCharacterRef, Scene } from "@/types/scene";
 import type { ProjectCharacter } from "@/types/project";
+import type { VisualSheet } from "@/types/visualSheet";
 
 interface SceneCardProps {
   references: VideoReferences;
   onReferenceChange: (id: string, checked: boolean) => void;
+  onSceneCharactersChanged: (characters: InvolvedCharacterRef[]) => void;
+  onCharacterUpdated: (character: ProjectCharacter) => void;
+  onSheetUpdated: (sheet: VisualSheet) => void;
   scene: Scene;
   projectCharacters: ProjectCharacter[];
   videoAspectRatio?: string | null;
   /** The project's model tiers, used only to know what a generation costs so the
    * shared balance can drop as soon as it starts. */
   imageModelId?: string | null;
+  referenceImageCount: number;
   animationModelId?: string | null;
   onUpdated: (scene: Scene) => void;
   onDeleted: (sceneId: string) => void;
@@ -58,10 +63,14 @@ const textareaClass =
 export const SceneCard = ({
   references,
   onReferenceChange,
+  onSceneCharactersChanged,
+  onCharacterUpdated,
+  onSheetUpdated,
   scene,
   projectCharacters,
   videoAspectRatio,
   imageModelId,
+  referenceImageCount,
   animationModelId,
   onUpdated,
   onDeleted,
@@ -85,6 +94,7 @@ export const SceneCard = ({
   const [deleting, setDeleting] = useState(false);
   const [inserting, setInserting] = useState<"above" | "below" | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [frameCopy, setFrameCopy] = useState<"copying" | "copied" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [generatingImage, setGeneratingImage] = useState(false);
@@ -311,7 +321,7 @@ export const SceneCard = ({
     setError(null);
     // Mirror the backend reserving the cost up front, so the balance reflects
     // money already committed rather than only updating if this call succeeds.
-    const cost = imageCreditCost(imageModelId) + (usesAiPromptRewrite ? PROMPT_REWRITE_CREDIT_COST : 0);
+    const cost = imageActionCost;
     reserveBalance(cost);
     try {
       const res = await authFetch(
@@ -319,7 +329,7 @@ export const SceneCard = ({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scene_id: scene.id, sync_animation: Boolean(scene.generated_image_url) && hasEditedImagePrompt }),
+          body: JSON.stringify({ scene_id: scene.id, sync_animation: Boolean(scene.generated_image_url) && hasEditedImagePrompt, max_credits: cost }),
           signal: controller.signal,
         }
       );
@@ -515,13 +525,23 @@ export const SceneCard = ({
       ? "Generate edit"
       : "Regenerate"
     : "Generate";
-  const imageActionCost = imageCreditCost(imageModelId) + (scene.generated_image_url && !hasEditedImagePrompt ? PROMPT_REWRITE_CREDIT_COST : 0);
+  const rewriteCost = scene.generated_image_url && !hasEditedImagePrompt ? PROMPT_REWRITE_CREDIT_COST : 0;
+  const frameRate = sceneImageRates[imageModelId === "pro" ? "pro" : "base"];
+  const imageActionCost = sceneImageCreditCost(imageModelId, referenceImageCount) + rewriteCost;
+  const imagePriceBreakdown = `${frameRate.frame} credits for the frame${referenceImageCount ? ` + ${referenceImageCount} ${referenceImageCount === 1 ? "reference image" : "reference images"} × ${frameRate.reference}` : " · no reference images"}${rewriteCost ? ` + ${rewriteCost} for rewriting prompts` : ""}`;
   const animationActionCost = animationCreditCost(animationModelId);
   const previewColumnClass = `flex min-w-0 flex-col gap-1.5 ${is916 ? "sm:row-span-2 sm:grid sm:grid-rows-subgrid" : ""}`;
   const handleActivePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (activeTab === "image") setImagePrompt(e.target.value);
     else setAnimationPrompt(e.target.value);
   };
+  async function copySceneImage() {
+    if (!scene.generated_image_url || frameCopy === "copying") return;
+    setFrameCopy("copying"); setError(null);
+    try { await copyImagesToClipboard([scene.generated_image_url]); setFrameCopy("copied"); }
+    catch { setFrameCopy(null); setError("Could not copy the scene image. Use Download image instead."); }
+  }
+
   const handleActivePromptBlur = () => {
     if (activeTab === "image") handleImagePromptBlur();
     else handleAnimationPromptBlur();
@@ -553,15 +573,14 @@ export const SceneCard = ({
           {savingField && <Loader2 className="w-3 h-3 animate-spin" />}
           {savingField ? "Saving…" : "Auto-saved"}
         </span>
+        <SceneReferences scene={scene} characters={projectCharacters} references={references} onChange={onReferenceChange}
+          onCharacters={onSceneCharactersChanged} onCharacterUpdated={onCharacterUpdated} onSheetUpdated={onSheetUpdated} />
       </div>
 
       <div className="p-4 flex flex-col gap-3">
         <div className={`min-w-0 grid grid-cols-1 gap-3 ${is916 ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,520px)]" : "xl:grid-cols-[minmax(0,1fr)_minmax(0,440px)]"}`}>
-          {/* Left: references + scene text + tabbed prompt editor + insert/delete controls */}
+          {/* Left: scene text + tabbed prompt editor + insert/delete controls */}
           <div className="flex flex-col gap-3 min-w-0">
-            <SceneReferences scene={scene} characters={projectCharacters} prompt={imagePrompt} references={references} onChange={onReferenceChange}
-              onCharacters={rows => onUpdated({ ...scene, involved_characters: rows })} />
-
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
@@ -598,7 +617,7 @@ export const SceneCard = ({
                     Animation
                   </button>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => copyToClipboard("image", imagePrompt)}
                     className={labeledCopyButtonClass}
@@ -606,8 +625,7 @@ export const SceneCard = ({
                     aria-label="Copy image prompt"
                     title="Copy image prompt"
                   >
-                    {copied === "image" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    Image
+                    {copied === "image" ? <><Check aria-hidden="true" className="size-3 text-emerald-600 dark:text-emerald-300" />Copied</> : <><Copy aria-hidden="true" className="size-3" />Copy image prompt</>}
                   </button>
                   <button
                     onClick={() => copyToClipboard("animation", animationPrompt)}
@@ -616,8 +634,7 @@ export const SceneCard = ({
                     aria-label="Copy animation prompt"
                     title="Copy animation prompt"
                   >
-                    {copied === "animation" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    Anim
+                    {copied === "animation" ? <><Check aria-hidden="true" className="size-3 text-emerald-600 dark:text-emerald-300" />Copied</> : <><Copy aria-hidden="true" className="size-3" />Copy animation prompt</>}
                   </button>
                 </div>
               </div>
@@ -683,6 +700,9 @@ export const SceneCard = ({
                   Image
                 </span>
                 <div className="flex flex-wrap items-center gap-0.5">
+                  {scene.generated_image_url && <button type="button" className={labeledCopyButtonClass} disabled={frameCopy === "copying"} onClick={() => void copySceneImage()}>
+                    {frameCopy === "copied" ? <><Check aria-hidden="true" className="size-3.5 text-emerald-600 dark:text-emerald-300" />Image copied</> : <><Copy aria-hidden="true" className="size-3.5" />{frameCopy === "copying" ? "Copying image…" : "Copy image"}</>}
+                  </button>}
                   {generatingImage ? (
                     <button
                       onClick={handleCancelImage}
@@ -697,13 +717,7 @@ export const SceneCard = ({
                       <button
                         onClick={handleGenerateImage}
                         disabled={!imagePrompt.trim() || uploadingImage || syncingAnimation}
-                        title={
-                          scene.generated_image_url
-                            ? hasEditedImagePrompt
-                              ? "Uses your edited prompt and syncs the animation prompt at no extra cost"
-                              : `Rewrites the image & animation prompts with AI (+${PROMPT_REWRITE_CREDIT_COST} credit) and generates a fresh image from them`
-                            : undefined
-                        }
+                        title={scene.generated_image_url && hasEditedImagePrompt ? `${imagePriceBreakdown}. Syncs the animation prompt at no extra charge.` : imagePriceBreakdown}
                         className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-semibold text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 hover:bg-brand-100 dark:hover:bg-brand-500/20 rounded-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Sparkles className="w-3.5 h-3.5" />

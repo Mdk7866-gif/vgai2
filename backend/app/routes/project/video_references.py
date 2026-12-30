@@ -1,15 +1,19 @@
-from typing import cast
+from datetime import UTC, datetime
+from typing import Literal, cast
 from uuid import UUID
 
 from postgrest.exceptions import APIError
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 from supabase_auth.types import User
 
 from app.auth import get_current_user
-from app.cloudinary import copy_image_from_url, delete_media
+from app.cloudinary import copy_image_from_url, delete_media, upload_image_bytes
+from app.routes.library_chats import _trusted_media
+from app.routes.project.folder_assets import IMAGE_LIMITS, asset_row, read_asset_images
 from app.routes.visual_sheets import SheetText
-from app.routes.project.folder_assets import asset_row
 from app.routes.project.generatedscenecard import _get_owned_scene
 from app.routes.project.projectcrud import _get_owned_project
 from app.supabase import supabase
@@ -86,19 +90,72 @@ async def import_video_reference(project_id: UUID, sheet_id: UUID, user: User = 
     return result[0]
 
 
-@router.put("/{project_id}/items/{sheet_id}")
-def edit_video_reference(project_id: UUID, sheet_id: UUID, payload: SheetText, user: User = Depends(get_current_user)):
-    project = _get_owned_project(str(project_id), user.id)
+def _write_reference(project: str, sheet: str, changes: dict, version: str | None = None) -> dict:
     try:
-        result = (supabase.table("video_visual_sheets").update(payload.model_dump()).eq("project_id", project["id"])
-                  .eq("id", str(sheet_id)).execute().data)
+        query = (supabase.table("video_visual_sheets").update({**changes, "updated_at": datetime.now(UTC).isoformat()})
+                 .eq("project_id", project).eq("id", sheet))
+        if version is not None:
+            query = query.eq("updated_at", version)
+        result = query.execute().data
     except APIError as exc:
         if exc.code == "23505":
             raise HTTPException(409, "This video already has a sheet with that name.") from exc
         raise
     if not result:
+        if version is not None:
+            raise HTTPException(409, "This video copy changed. Reopen the video before editing again.")
         raise HTTPException(404, "Reference not found in this video")
-    return result[0]
+    return cast(dict, result[0])
+
+
+@router.put("/{project_id}/items/{sheet_id}")
+def edit_video_reference(project_id: UUID, sheet_id: UUID, payload: SheetText, user: User = Depends(get_current_user)):
+    project = _get_owned_project(str(project_id), user.id)
+    return _write_reference(project["id"], str(sheet_id), payload.model_dump())
+
+
+@router.put("/{project_id}/items/{sheet_id}/gallery")
+async def edit_video_gallery(project_id: UUID, sheet_id: UUID, payload: str = Form(..., max_length=64000),
+                             version: str = Form(...), keep: list[int] = Form(default=[]),
+                             images: list[UploadFile] = File(default=[]), user: User = Depends(get_current_user)):
+    def read() -> dict:
+        project = _get_owned_project(str(project_id), user.id)
+        rows = (supabase.table("video_visual_sheets").select("*").eq("project_id", project["id"])
+                .eq("id", str(sheet_id)).execute().data)
+        if not rows:
+            raise HTTPException(404, "Reference not found in this video.")
+        return cast(dict, rows[0])
+
+    old = await run_in_threadpool(read)
+    if old["updated_at"] != version:
+        raise HTTPException(409, "This video copy changed. Reopen the video before editing again.")
+    try:
+        fields = SheetText.model_validate_json(payload).model_dump()
+    except ValidationError as exc:
+        raise HTTPException(422, "Enter a valid name and description for the video copy.") from exc
+    kind = cast(Literal["object", "location"], old["kind"])
+    urls = old["image_urls"]
+    if len(set(keep)) != len(keep) or any(i < 0 or i >= len(urls) for i in keep):
+        raise HTTPException(422, "Choose images already in this video copy.")
+    if len(keep) + len(images) > IMAGE_LIMITS[kind]:
+        raise HTTPException(422, f"Use at most {IMAGE_LIMITS[kind]} images for this video copy.")
+    data = await read_asset_images(kind, images)
+    retained = [urls[i] for i in keep]
+    storage = f"{user.id}/{project_id}/visual_sheets"
+    uploaded: list[str] = []
+    try:
+        for image in data:
+            uploaded.append(await run_in_threadpool(upload_image_bytes, image, storage, kind))
+        row = await run_in_threadpool(_write_reference, str(project_id), str(sheet_id),
+                                      {**fields, "image_urls": retained + uploaded}, version)
+    except Exception:
+        for url in uploaded:
+            await delete_media(url)
+        raise
+    for url in set(urls) - set(retained):
+        if _trusted_media(url) and f"/{storage}/" in url:
+            await delete_media(url)
+    return row
 
 
 @router.put("/scenes/{scene_id}/characters/{character_id}", status_code=204)

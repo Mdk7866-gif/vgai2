@@ -17,6 +17,10 @@ Project libraries require [012](../../../vgai2admin/migration/012_folder_asset_l
 
 Complete project deletion requires [013](../../../vgai2admin/migration/013_delete_project_with_contents.sql) after 012. The migration itself deletes no rows; it installs the service-role-only operation and enforces folder ownership for new chat references. Applying 013 does not require rerunning 012.
 
+The three-image gallery release requires [014](../../../vgai2admin/migration/014_reference_galleries.sql). It widens the folder asset and video snapshot constraints and adds a version to video sheets for stale-edit protection. It does not change existing gallery URLs, scene links, or the legacy personal/starter limits. No admin application change is required.
+
+Apply [015](../../../vgai2admin/migration/015_welcome_bonus_30_credits.sql) for the 30-credit new-account bonus. It supersedes the 005 welcome routine, ensures the grant-audit prerequisites, and makes the RPC service-role only. It does not credit existing users again or change their recorded grants. Do not replay 005 afterward.
+
 ## When a change crosses the boundary
 
 1. Identify writers, readers and data owners. See [access](access.md), [catalogs](catalogs.md), [media](media.md) and [ledger](ledger.md) as relevant. Read the other repository's AGENTS before modifying it. Don't expand a purely local edit unnecessarily.

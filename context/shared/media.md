@@ -10,7 +10,7 @@ Both `backend/app/cloudinary.py` modules use the same `CLOUDINARY_FOLDER_NAME` r
 | `<user_id>/folder_assets/<folder_id>/` | Owned media for customer project assets, including starter copies, cross-folder copies, manual uploads, ZIP imports and AI saves. |
 | `<user_id>/library_chats/<chat_id>/` | Pasted reference uploads and temporary AI workspace previews. Saving a new asset copies its images into project asset storage. |
 | `<user_id>/visual_sheets/` | Personal object/location contact sheets, including independent starter imports. |
-| `<user_id>/<project_id>/visual_sheets/` | Independent object/location snapshot contact sheets for a video. Scene links do not take ownership. |
+| `<user_id>/<project_id>/visual_sheets/` | Independent object/location snapshot galleries for a video. Edits retain chosen images, clean failed uploads, and remove superseded video-owned images after save. Scene links do not take ownership. |
 | `<user_id>/<project_id>/project_characters/` | Independent project sheets created at import, default snapshot or replacement. |
 | `<user_id>/<project_id>/scene_images/`, `scene_animation/`, `thumbnail_image/` | Scene and thumbnail assets owned by that project. |
 

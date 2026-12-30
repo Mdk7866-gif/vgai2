@@ -12,7 +12,7 @@ from supabase_auth.types import User as SupabaseUser
 
 from app.auth import get_current_user
 from app.cloudinary import delete_media, upload_image_bytes
-from app.credits import IMAGE_BASE_CREDIT_COST, IMAGE_PRO_CREDIT_COST, refund_project_credits, reserve_project_credits
+from app.credits import IMAGE_BASE_CREDIT_COST, IMAGE_PRO_CREDIT_COST, refund_project_credits, reserve_project_credits, scene_image_credit_cost
 from app.openai_client import OPENAI_IMAGE_BASE_MODEL, OPENAI_IMAGE_PRO_MODEL, openai_client
 from app.routes.project.generatedscenecard import _finish_generation, _get_owned_scene, _start_generation
 from app.routes.project.manual_access import unlock
@@ -35,11 +35,10 @@ logger = logging.getLogger(__name__)
 
 # Manual image generation (ManualImageGenerationPromptCopyPopUp.tsx) never calls
 # an image provider — the user copies batched prompts + character sheets and
-# generates on meta.ai themselves — so it's priced flat per scene rather than
-# per-tier like IMAGE_BASE/PRO_CREDIT_COST above. Mirrors WORDS_PER_CREDIT_MANUAL's
-# reasoning in scenesplitcommon.py: no provider is billed, but credits are still
-# reserved since this still tracks as real project-scoped usage.
-SCENES_PER_CREDIT_MANUAL = 5
+# generates externally — so each rounded block costs the same regardless of
+# the project model or number of references. Keep lib/credits.ts in sync.
+SCENES_PER_MANUAL_IMAGE_BLOCK = 5
+MANUAL_IMAGE_CREDITS_PER_BLOCK = 2
 
 # The image API requires both edges to be multiples of 16 — same reasoning as
 # REFERENCE_SHEET_IMAGE_SIZE in app/openai_client.py.
@@ -56,10 +55,19 @@ def _image_size_for(aspect_ratio: str | None) -> str:
     return IMAGE_SIZE_BY_ASPECT_RATIO.get(aspect_ratio or "", DEFAULT_IMAGE_SIZE)
 
 
-def _model_quality_and_cost(image_model_id: str) -> tuple[str, Literal["low", "high"], int]:
+def _model_quality_and_cost(image_model_id: str, reference_count: int | None = None) -> tuple[str, Literal["low", "high"], int]:
+    if reference_count is None:  # Thumbnails keep the flat price.
+        cost = IMAGE_PRO_CREDIT_COST if image_model_id == "pro" else IMAGE_BASE_CREDIT_COST
+    else:
+        cost = scene_image_credit_cost(image_model_id, reference_count)
     if image_model_id == "pro":
-        return OPENAI_IMAGE_PRO_MODEL, "high", IMAGE_PRO_CREDIT_COST
-    return OPENAI_IMAGE_BASE_MODEL, "low", IMAGE_BASE_CREDIT_COST
+        return OPENAI_IMAGE_PRO_MODEL, "high", cost
+    return OPENAI_IMAGE_BASE_MODEL, "low", cost
+
+
+def _check_image_quote(max_credits: int | None, cost: int) -> None:
+    if max_credits is not None and cost > max_credits:
+        raise HTTPException(409, f"This scene now costs {cost} credits to render. Reload the video to review the current price.")
 
 
 async def _download_reference(url: str, index: int) -> tuple[str, bytes, str]:
@@ -176,12 +184,12 @@ async def generate_scene_image(
     if not scene.get("scene_image_prompt"):
         raise HTTPException(status_code=400, detail="This scene has no image prompt yet.")
 
-    model, quality, cost = _model_quality_and_cost(project["image_model_id"])
-
     characters = scene_character_sheets(project["id"], scene["id"])
     involved = [InvolvedCharacterRef(id=c["id"], name=c["snapshot_name"]) for c in characters]
     prompt, reference_urls = visual_prompt(scene["scene_image_prompt"], [], scene_visual_sheets(project["id"], scene["id"]),
                                            characters=characters)
+    model, quality, cost = _model_quality_and_cost(project["image_model_id"], len(reference_urls))
+    _check_image_quote(payload.max_credits, cost)
     size = _image_size_for(project.get("snapshot_styletemplate_image_aspect_ratio"))
     previous_image_url = scene.get("generated_image_url")
 
@@ -323,7 +331,7 @@ async def generate_images_manual(
     if not scenes:
         raise HTTPException(status_code=400, detail="Generate scenes before using manual image generation.")
 
-    cost = math.ceil(len(scenes) / SCENES_PER_CREDIT_MANUAL)
+    cost = MANUAL_IMAGE_CREDITS_PER_BLOCK * math.ceil(len(scenes) / SCENES_PER_MANUAL_IMAGE_BLOCK)
 
     references = (
         supabase.table("project_characters").select("id,snapshot_name,snapshot_character_sheet_url")

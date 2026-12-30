@@ -5,7 +5,8 @@
  *
  * These MUST stay numerically in sync with their backend constants — nothing
  * enforces it automatically:
- *   IMAGE_*     -> IMAGE_BASE_CREDIT_COST / IMAGE_PRO_CREDIT_COST (app/credits.py)
+ *   IMAGE_* / sceneImageCreditCost -> app/credits.py (flat vs. scene prices)
+ *   *SceneSplitCost / manualImagePromptCost -> routes/project scene pricing
  *   LIBRARY_CHAT_TEXT_COST -> MODELS (app/routes/library_chats.py)
  *   STUDIO_HELP_CREDIT_COST -> HELP_CREDIT_COST (app/routes/studio_help.py)
  *   ANIMATION_* -> ANIMATION_BASE_CREDIT_COST / ANIMATION_PRO_CREDIT_COST
@@ -25,9 +26,19 @@ export const STUDIO_HELP_CREDIT_COST = 2;
 const ANIMATION_BASE_CREDIT_COST = 20;
 const ANIMATION_PRO_CREDIT_COST = 40;
 
-/** Cost of one in-app image generation for the selected tier. */
+/** Flat price for thumbnails and library renders. Scene frames use reference-aware pricing below. */
 export const imageCreditCost = (imageModelId?: string | null) =>
   imageModelId === "pro" ? IMAGE_PRO_CREDIT_COST : IMAGE_BASE_CREDIT_COST;
+
+export const sceneImageRates = { base: { frame: 4, reference: 1 }, pro: { frame: 20, reference: 2 } } as const;
+export const sceneImageCreditCost = (model: string | null | undefined, referenceCount: number) => {
+  const rate = sceneImageRates[model === "pro" ? "pro" : "base"];
+  return rate.frame + referenceCount * rate.reference;
+};
+
+export const manualSceneSplitCost = (words: number) => 2 * Math.ceil(words / 200);
+export const automaticSceneSplitCost = (words: number, model?: string | null) => (model === "pro" ? 6 : 2) * Math.ceil(words / 100);
+export const manualImagePromptCost = (scenes: number) => 2 * Math.ceil(scenes / 5);
 
 /** Cost of one scene-animation generation for a project's animation tier. */
 export const animationCreditCost = (animationModelId?: string | null) =>

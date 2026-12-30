@@ -1,5 +1,4 @@
 import json
-import math
 from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,11 +10,11 @@ from app.credits import get_balance
 from app.routes.project.manual_access import unlock
 from app.routes.project.projectcrud import _get_owned_project
 from app.routes.project.scenesplitcommon import (
-    WORDS_PER_CREDIT_MANUAL,
     SceneNarrationMismatch,
     SceneSplitDraft,
     SceneSplitInvalid,
     SceneSplitStale,
+    manual_scene_split_cost,
     persist_scene_split,
     scene_split_review,
 )
@@ -43,7 +42,7 @@ def _validate_manual_preconditions(project: dict) -> tuple[str, int]:
     if not project.get("snapshot_styletemplate_name"):
         raise HTTPException(status_code=400, detail="Import a style template before generating scenes.")
     word_count = len(script.split())
-    return script, math.ceil(word_count / WORDS_PER_CREDIT_MANUAL)
+    return script, manual_scene_split_cost(word_count)
 
 
 def _parse_manual_response(raw: str) -> SceneSplitDraft:

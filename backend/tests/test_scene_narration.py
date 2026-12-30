@@ -44,6 +44,17 @@ class SceneNarrationTests(unittest.IsolatedAsyncioTestCase):
         self.reserve = self.enterContext(patch.object(automatic, "reserve_project_credits", return_value=8))
         self.refund = self.enterContext(patch.object(automatic, "refund_project_credits", return_value=9))
 
+    def test_scene_split_pricing_doubles_rounded_costs_in_all_modes(self):
+        for words, expected in ((0, (0, 0, 0)), (1, (2, 2, 6)), (100, (2, 2, 6)),
+                                (101, (2, 4, 12)), (200, (2, 4, 12)), (201, (4, 6, 18))):
+            with self.subTest(words=words):
+                actual = (common.manual_scene_split_cost(words), common.automatic_scene_split_cost(words, "base"),
+                          common.automatic_scene_split_cost(words, "pro"))
+                self.assertEqual(actual, expected)
+                if words:
+                    _, manual_cost = manual._validate_manual_preconditions({**self.project, "script": "word " * words})
+                    self.assertEqual(manual_cost, expected[0])
+
     async def test_split_links_named_references_to_the_saved_scene_number(self):
         draft = make_draft(LINES)
         draft.scenes[0].involved_character_names = ["“Mara”", " MARA ", "Unknown"]

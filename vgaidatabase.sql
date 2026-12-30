@@ -788,48 +788,52 @@ begin
 end;
 $$;
 
--- Creates a product user and its 20-credit welcome bonus as one operation.
+-- Creates a product user and its 30-credit welcome bonus as one operation.
 -- The conflict path returns the existing account unchanged, making duplicate
 -- Supabase SIGNED_IN callbacks safe. The grant row doubles as the account
 -- history record shown in Profile and enforces one welcome bonus per user.
-create or replace function create_user_with_welcome_bonus(
+create or replace function public.create_user_with_welcome_bonus(
   p_user_id uuid,
   p_email varchar,
   p_name varchar default null,
   p_profile_image_url text default null
 )
-returns setof users
+returns setof public.users
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
+  v_welcome_credits constant numeric := 30;
   v_created_count integer;
   v_balance numeric;
 begin
-  insert into users (id, email, name, profile_image_url)
+  insert into public.users (id, email, name, profile_image_url)
   values (p_user_id, p_email, p_name, p_profile_image_url)
   on conflict (id) do nothing;
 
   get diagnostics v_created_count = row_count;
 
   if v_created_count = 1 then
-    update users
-       set current_credit_balance = current_credit_balance + 20,
+    update public.users
+       set current_credit_balance = current_credit_balance + v_welcome_credits,
            updated_at = now()
      where id = p_user_id
      returning current_credit_balance into v_balance;
 
-    insert into admin_credit_grants (
+    insert into public.admin_credit_grants (
       user_id, credits_granted, credits_balance_after, reason, grant_kind
     ) values (
-      p_user_id, 20, v_balance, 'Welcome bonus — your first login', 'welcome'
+      p_user_id, v_welcome_credits, v_balance, 'Welcome bonus — your first login', 'welcome'
     );
   end if;
 
-  return query select * from users where id = p_user_id;
+  return query select * from public.users where id = p_user_id;
 end;
 $$;
+
+revoke all on function public.create_user_with_welcome_bonus(uuid, varchar, varchar, text) from public, anon, authenticated;
+grant execute on function public.create_user_with_welcome_bonus(uuid, varchar, varchar, text) to service_role;
 
 -- ==========================
 -- Row Level Security
@@ -958,7 +962,9 @@ create table video_visual_sheets (
   kind text not null check (kind in ('object', 'location')),
   name text not null check (length(btrim(name)) between 1 and 200),
   description text not null check (length(btrim(description)) between 1 and 12000),
-  image_urls text[] not null default '{}' check (cardinality(image_urls) <= 2),
+  image_urls text[] not null default '{}',
+  updated_at timestamptz not null default now(),
+  constraint video_visual_sheets_image_limit check (cardinality(image_urls) <= 3),
   unique (project_id, id)
 );
 create unique index video_visual_sheets_names on video_visual_sheets(project_id, kind, lower(btrim(name)));
@@ -997,7 +1003,7 @@ create table if not exists public.folder_assets (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   foreign key (user_id, folder_id) references public.video_folders(user_id, id) on delete restrict,
-  check (cardinality(image_urls) <= case kind when 'character' then 1 when 'style' then 4 else 2 end),
+  constraint folder_assets_image_limit check (cardinality(image_urls) <= case kind when 'character' then 1 when 'style' then 4 else 3 end),
   check (cardinality(image_hashes) in (0, cardinality(image_urls)))
 );
 create unique index if not exists folder_assets_names on public.folder_assets(folder_id,kind,lower(btrim(name)));

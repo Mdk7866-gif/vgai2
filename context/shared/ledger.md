@@ -5,7 +5,7 @@ Both apps read the same `users.current_credit_balance`. The meaning of each reco
 | Record | Meaning and owner |
 |---|---|
 | `credit_topups` | Customer Razorpay orders. Only `success` counts toward paid totals. Keep pending/failed attempts visible for support. The stored checkout signature is never customer-facing. |
-| `admin_credit_grants` | Free credit with a balance-after audit value, **never a purchase**. `grant_kind=welcome` is the one-time 20-credit bonus created by customer `create_user_with_welcome_bonus` on first account sync. `admin` denotes operator grants. Don't fake a Razorpay order. |
+| `admin_credit_grants` | Free credit with a balance-after audit value, **never a purchase**. `grant_kind=welcome` is the one-time 30-credit bonus for a new account, created by customer `create_user_with_welcome_bonus` on first account sync. Existing balances and prior welcome grants keep their original amounts. The RPC is service-role only. `admin` denotes operator grants. Don't fake a Razorpay order. |
 | `project_expence_tracker` | Exact historical spelling. One running total per project, not a transaction log. Snapshot project ID and name with no project FK, so deletion preserves spend. Join to live projects only to decide availability and display metadata. |
 | `users.miscellaneous_credit_spent` | Non-project work such as research, scripts and library generation. Don't double-book as project spend. |
 

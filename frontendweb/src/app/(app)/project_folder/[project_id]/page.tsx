@@ -23,7 +23,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useCreditBalance } from "@/context/CreditBalanceContext";
 import { useProjects } from "@/context/ProjectsContext";
 import { authFetch } from "@/lib/api";
-import { imageCreditCost } from "@/lib/credits";
+import { automaticSceneSplitCost, manualImagePromptCost, manualSceneSplitCost, sceneImageCreditCost } from "@/lib/credits";
 import {
   buildDownloadTasks,
   runProjectDownload,
@@ -56,16 +56,9 @@ import type {
   GenerateScenesManualChargeResponse,
 } from "@/types/scene";
 
-// Mirrors app/routes/project/scenesplitcommon.py. Manual is 1 credit per 200
-// words; Automatic Base is 2x and Automatic Pro is 20x the manual price.
-const WORDS_PER_CREDIT_MANUAL = 200;
-const WORDS_PER_CREDIT_AUTO_BASE = WORDS_PER_CREDIT_MANUAL / 2;
-const AUTOMATIC_PRO_COST_MULTIPLIER = 3;
 const BASE_GENERATION_SECONDS_PER_1000_WORDS = 30;
 const MAX_SCRIPT_WORDS = 4000;
 const SCRIPT_AUTOSAVE_DELAY_MS = 600;
-// Mirrors app/routes/project/imagegeneration.py's SCENES_PER_CREDIT_MANUAL.
-const SCENES_PER_CREDIT_MANUAL = 5;
 
 // "Generate All Images (Automatic)" pacing — no backend endpoint governs this,
 // it's purely a client-side throttle so a big project doesn't fire 40+ OpenAI
@@ -270,9 +263,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const wordCount = useMemo(() => countWords(scriptDraft), [scriptDraft]);
   const scriptWordsOverLimit = Math.max(0, wordCount - MAX_SCRIPT_WORDS);
-  const baseAutomaticCost = Math.ceil(wordCount / WORDS_PER_CREDIT_AUTO_BASE) || 0;
   const isProSceneSplit = project?.llm_model_id === "pro";
-  const automaticCost = isProSceneSplit ? baseAutomaticCost * AUTOMATIC_PRO_COST_MULTIPLIER : baseAutomaticCost;
+  const automaticCost = automaticSceneSplitCost(wordCount, project?.llm_model_id);
   const estimatedAutomaticSeconds = Math.max(
     BASE_GENERATION_SECONDS_PER_1000_WORDS,
     Math.ceil(wordCount / 1000) * BASE_GENERATION_SECONDS_PER_1000_WORDS,
@@ -280,8 +272,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const estimatedAutomaticWait = estimatedAutomaticSeconds >= 60
     ? `${Math.floor(estimatedAutomaticSeconds / 60)} minute${Math.floor(estimatedAutomaticSeconds / 60) === 1 ? "" : "s"}${estimatedAutomaticSeconds % 60 ? ` ${estimatedAutomaticSeconds % 60} seconds` : ""}`
     : `${estimatedAutomaticSeconds} seconds`;
-  const manualCost = Math.ceil(wordCount / WORDS_PER_CREDIT_MANUAL) || 0;
-  const manualImageCost = Math.ceil(scenes.length / SCENES_PER_CREDIT_MANUAL) || 0;
+  const manualCost = manualSceneSplitCost(wordCount);
+  const manualImageCost = manualImagePromptCost(scenes.length);
   const hasStyleTemplate = !!project?.snapshot_styletemplate_name;
   // A lost save response can leave the server with a different script even
   // if the user has since reverted to the last confirmed draft.
@@ -298,7 +290,19 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     () => scenes.filter((s) => !s.generated_image_url && (s.scene_image_prompt ?? "").trim()),
     [scenes]
   );
-  const bulkImageCost = pendingImageScenes.length * imageCreditCost(project?.image_model_id);
+  const referenceImageCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    const charactersWithImage = new Set(projectCharacters.filter(c => c.snapshot_character_sheet_url).map(c => c.id));
+    const sheetImageCounts = new Map(references.sheets.map(sheet => [sheet.id, sheet.image_urls.length]));
+    for (const scene of scenes) {
+      counts.set(scene.id, scene.involved_characters.filter(ref => charactersWithImage.has(ref.id)).length);
+    }
+    for (const link of references.links) {
+      counts.set(link.scene_id, (counts.get(link.scene_id) ?? 0) + (sheetImageCounts.get(link.sheet_id) ?? 0));
+    }
+    return counts;
+  }, [scenes, projectCharacters, references]);
+  const bulkImageCost = pendingImageScenes.reduce((total, scene) => total + sceneImageCreditCost(project?.image_model_id, referenceImageCounts.get(scene.id) ?? 0), 0);
 
   // Everything currently downloadable: generated scene images/animations plus
   // the video thumbnail if one exists. Voiceover is deliberately absent — see
@@ -522,12 +526,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     if (!project) return { status: "failed", message: "Project not loaded." };
     // Mirror the backend reserving the cost up front — same as SceneCard's own
     // individual Generate button.
-    reserveBalance(imageCreditCost(project.image_model_id));
+    const cost = sceneImageCreditCost(project.image_model_id, referenceImageCounts.get(scene.id) ?? 0);
+    reserveBalance(cost);
     try {
       const res = await authFetch("/projects/image/generate_and_save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scene_id: scene.id }),
+        body: JSON.stringify({ scene_id: scene.id, max_credits: cost }),
         signal,
       });
       const data = await res.json();
@@ -1210,11 +1215,15 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               scene={scene}
               projectCharacters={projectCharacters}
               references={references}
+              onSceneCharactersChanged={rows => setScenes(previous => previous.map(item => item.id === scene.id ? { ...item, involved_characters: rows } : item))}
+              onCharacterUpdated={updated => setProjectCharacters(prev => prev.map(c => c.id === updated.id ? updated : c))}
+              onSheetUpdated={sheet => setReferences(previous => ({ ...previous, sheets: previous.sheets.map(item => item.id === sheet.id ? sheet : item) }))}
               onReferenceChange={(id, checked) => setReferences(previous => ({ ...previous, links: checked
                 ? [...previous.links, { scene_id: scene.id, sheet_id: id }]
                 : previous.links.filter(link => link.scene_id !== scene.id || link.sheet_id !== id) }))}
               videoAspectRatio={project.snapshot_styletemplate_video_aspect_ratio}
               imageModelId={project.image_model_id}
+              referenceImageCount={referenceImageCounts.get(scene.id) ?? 0}
               animationModelId={project.animation_model_id}
               onUpdated={(updated) => setScenes((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))}
               onDeleted={(id) => setScenes((prev) => prev.filter((s) => s.id !== id))}

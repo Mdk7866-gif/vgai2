@@ -6,6 +6,7 @@ export interface VisualSheet {
   description: string;
   image_urls: string[];
   folder_asset_id?: string | null;
+  updated_at?: string;
   slug?: string;
 }
 export type SheetText = Pick<VisualSheet, "name" | "description">;
